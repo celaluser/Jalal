@@ -28,6 +28,51 @@ function withTimeout(promise, ms, what) {
     .finally(() => clearTimeout(t));
 }
 
+// ---- tgwatch API: önce arka plan, cevap gelmezse bu sayfadan doğrudan ----
+/** Bu sayfadan doğrudan istek (arka plan cevap vermezse). Eklenti ayarlarındaki adres ve anahtar kullanılır. */
+async function apiDirect(action, ms) {
+  const s = await withTimeout(chrome.storage.local.get({ api: '', key: '' }), 4000, 'Eklenti ayarları');
+  if (!s.api || !s.key) return { ok: false, error: 'Eklenti ayarlarında API adresi / anahtar yok' };
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(s.api, { method: 'POST', signal: ctl.signal, credentials: 'omit', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', 'X-Tgwatch-Key': s.key, 'X-Tgwatch-Ext': mine }, body: JSON.stringify({ action }) });
+    return (await r.json().catch(() => null)) || { ok: false, error: 'tgwatch cevap vermedi (HTTP ' + r.status + ')' };
+  } catch (e) {
+    return { ok: false, error: e && e.name === 'AbortError' ? 'tgwatch ' + Math.round(ms / 1000) + ' sn içinde cevap vermedi' : 'tgwatch\'a ulaşılamadı: ' + ((e && e.message) || e) };
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/** Arka plan üzerinden sor; waitMs içinde cevap yoksa ya da hata dönerse doğrudan sor. */
+function askApi(action, waitMs, directMs, onSlow) {
+  return new Promise((resolve) => {
+    let done = false;
+    const direct = async (why) => {
+      if (done) return;
+      done = true;
+      if (onSlow) onSlow(why);
+      resolve(await apiDirect(action, directMs));
+    };
+    const timer = setTimeout(() => direct('arka plan ' + Math.round(waitMs / 1000) + ' sn cevap vermedi'), waitMs);
+    try {
+      chrome.runtime.sendMessage({ type: 'api', action }, (r) => {
+        const err = chrome.runtime.lastError;
+        if (done) return;
+        clearTimeout(timer);
+        if (err || !r) { direct('arka plan: ' + ((err && err.message) || 'boş cevap')); return; }
+        done = true;
+        resolve(r);
+      });
+    } catch (e) {
+      clearTimeout(timer);
+      direct('arka plan: ' + ((e && e.message) || e));
+    }
+  });
+}
+
 // ---- klasör tanıtıcısını hatırla (IndexedDB) ----
 function idb() {
   return new Promise((res, rej) => {
@@ -233,9 +278,9 @@ $('from-server').onclick = async () => {
     }
   }
   log('tgwatch\'tan dosyalar alınıyor…');
-  chrome.runtime.sendMessage({ type: 'api', action: 'ext_files' }, (r) => {
-    if (chrome.runtime.lastError || !r || !r.ok) {
-      const er = (r && r.error) || (chrome.runtime.lastError && chrome.runtime.lastError.message) || 'tgwatch cevap vermedi';
+  askApi('ext_files', 20000, 90000, (why) => log('Doğrudan indiriliyor (' + why + ')…')).then((r) => {
+    if (!r || !r.ok) {
+      const er = (r && r.error) || 'tgwatch cevap vermedi';
       log('Alınamadı: ' + er + (/Bilinmeyen/.test(er) ? ' (sunucudaki tgwatch eski: tgwatch zip\'ini yükle)' : ''), 'bad');
       return;
     }
@@ -262,7 +307,7 @@ $('reload').onclick = () => chrome.runtime.reload();
   $('mine').textContent = mine;
   // Son güncelleme denemesinin sonucu
   try {
-    const { updTry } = await chrome.storage.local.get({ updTry: null });
+    const { updTry } = await withTimeout(chrome.storage.local.get({ updTry: null }), 3000, 'Eklenti deposu');
     if (updTry && Date.now() - updTry.at < 3600 * 1000) {
       if (!newer(updTry.ver, mine)) {
         log('✓ Güncellendi: şimdi ' + mine + '.', 'ok');
@@ -277,7 +322,8 @@ $('reload').onclick = () => chrome.runtime.reload();
     }
   } catch (e) { /* yok */ }
   // Sunucu sürümü klasör adımını beklemeden sorulur (klasör adımı takılsa bile sürüm görünür)
-  chrome.runtime.sendMessage({ type: 'api', action: 'ping' }, (r) => {
+  $('server').textContent = 'soruluyor…';
+  askApi('ping', 8000, 20000, (why) => { $('server').textContent = 'doğrudan soruluyor…'; log('Sürüm doğrudan soruluyor (' + why + ').'); }).then((r) => {
     $('server').textContent = r && r.ok ? (r.ext || 'bilinmiyor') : 'bağlantı yok';
     if (r && r.ok && r.ext && newer(r.ext, mine)) $('server').className = 'new';
     // En sık sorun: sunucuya yalnızca src/ yüklenmiş, chrome-extension klasörü eski kalmış → "tgwatch'tan al" yeni bir şey getirmez
