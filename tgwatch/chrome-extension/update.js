@@ -21,6 +21,13 @@ const newer = (a, b) => {
   return false;
 };
 
+/** Söz verilen işlem ms içinde bitmezse hata: sayfa hiçbir adımda sonsuza kadar beklememeli. */
+function withTimeout(promise, ms, what) {
+  let t;
+  return Promise.race([promise, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(what + ' cevap vermedi (' + Math.round(ms / 1000) + ' sn)')), ms); })])
+    .finally(() => clearTimeout(t));
+}
+
 // ---- klasör tanıtıcısını hatırla (IndexedDB) ----
 function idb() {
   return new Promise((res, rej) => {
@@ -28,6 +35,7 @@ function idb() {
     r.onupgradeneeded = () => r.result.createObjectStore('kv');
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
+    r.onblocked = () => rej(new Error('Güncelleme sayfası başka bir sekmede açık: diğerlerini kapat'));
   });
 }
 async function kv(key, val) {
@@ -64,8 +72,19 @@ async function checkDir(handle) {
 
 async function permitted(handle, ask) {
   const o = { mode: 'readwrite' };
-  if ((await handle.queryPermission(o)) === 'granted') return true;
-  return ask ? (await handle.requestPermission(o)) === 'granted' : false;
+  // Hatırlanan klasör silinmiş / taşınmışsa Chrome bazen hiç cevap vermiyor: bekleme süresi sınırlı
+  if ((await withTimeout(handle.queryPermission(o), 4000, 'Klasör izni')) === 'granted') return true;
+  return ask ? (await withTimeout(handle.requestPermission(o), 120000, 'Klasör izni')) === 'granted' : false;
+}
+
+/** Hatırlanan klasöre ulaşılamıyor: unut, kullanıcı yeniden seçsin. */
+function dropRemembered(e) {
+  dir = null;
+  kv('dir', null).catch(() => {});
+  $('pick').textContent = 'Klasörü seç';
+  $('forget').hidden = true;
+  $('dir-msg').textContent = 'Hatırlanan klasöre ulaşılamadı (' + ((e && e.message) || e) + '). “Klasörü seç” ile eklenti klasörünü yeniden seç.';
+  $('dir-msg').className = 'note warn';
 }
 
 function setReady(on) {
@@ -90,7 +109,9 @@ async function useDir(handle, ask) {
 
 $('pick').onclick = async () => {
   try {
-    if (dir && (await permitted(dir, true))) { await useDir(dir); return; }
+    if (dir) {
+      try { if (await permitted(dir, true)) { await useDir(dir); return; } } catch (e) { dropRemembered(e); }
+    }
     const h = await window.showDirectoryPicker({ id: 'tgw-ext', mode: 'readwrite' });
     await useDir(h);
   } catch (e) {
@@ -177,7 +198,9 @@ async function writeAll(pkg) {
 
 async function install(pkg, from) {
   try {
-    if (!dir || !(await permitted(dir, true))) { log('Önce eklenti klasörünü seç ve yazma izni ver.', 'bad'); return; }
+    let ok = false;
+    if (dir) { try { ok = await permitted(dir, true); } catch (e) { dropRemembered(e); } }
+    if (!ok) { log('Önce eklenti klasörünü seç ve yazma izni ver.', 'bad'); return; }
     const p = validate(pkg);
     if (!newer(p.version, mine) && !confirm('Paketteki sürüm ' + p.version + ', çalışan ' + mine + '. Yine de kurulsun mu?')) { log('Vazgeçildi.'); return; }
     log(from + ': ' + p.files.size + ' dosya, sürüm ' + p.version + '. Yazılıyor…');
@@ -196,7 +219,9 @@ async function install(pkg, from) {
 
 $('from-server').onclick = async () => {
   // İzin isteği tıklamanın hemen içinde olmalı (kullanıcı hareketi).
-  if (!dir || !(await permitted(dir, true))) {
+  let ok = false;
+  if (dir) { try { ok = await permitted(dir, true); } catch (e) { dropRemembered(e); } }
+  if (!ok) {
     // Klasör seçilmemiş: aynı tıklamada seçtir (Chrome'un "Paketlenmemiş öğe yükle" ile seçtiğin klasör)
     log('Eklenti klasörünü seç (içinde manifest.json olan klasör), sonra "Düzenlemeye izin ver" de.');
     try {
@@ -251,20 +276,7 @@ $('reload').onclick = () => chrome.runtime.reload();
       await chrome.storage.local.remove('updTry');
     }
   } catch (e) { /* yok */ }
-  if (!window.showDirectoryPicker) {
-    $('dir-msg').textContent = 'Bu tarayıcı klasöre yazmayı desteklemiyor (Chrome 102+ gerekir). Elle güncelle: zip\'i aç, dosyaları eklenti klasörüne kopyala, chrome://extensions → yenile.';
-    $('dir-msg').className = 'note bad';
-    $('pick').disabled = true;
-  } else {
-    try {
-      const h = await kv('dir');
-      if (h) {
-        dir = h;
-        if (await permitted(h, false)) await useDir(h, false);
-        else { $('dir-msg').textContent = 'Klasör hatırlandı (' + h.name + '): izin için "Klasörü seç"e bas.'; $('dir-msg').className = 'note'; $('pick').textContent = 'İzin ver'; }
-      }
-    } catch (e) { /* ilk kez */ }
-  }
+  // Sunucu sürümü klasör adımını beklemeden sorulur (klasör adımı takılsa bile sürüm görünür)
   chrome.runtime.sendMessage({ type: 'api', action: 'ping' }, (r) => {
     $('server').textContent = r && r.ok ? (r.ext || 'bilinmiyor') : 'bağlantı yok';
     if (r && r.ok && r.ext && newer(r.ext, mine)) $('server').className = 'new';
@@ -275,4 +287,20 @@ $('reload').onclick = () => chrome.runtime.reload();
     else if (!newer(r.ext, mine)) { m.hidden = false; m.className = 'note warn'; m.textContent = 'Sunucudaki eklenti ' + r.ext + ', sendeki ' + mine + ': sunucuda daha yeni sürüm yok. Önce tgwatch zip\'indeki chrome-extension klasörünü sunucuya yükle (üzerine yaz), sonra bu sayfayı yenile. Ya da “Zip dosyası seç” ile tgwatch-eklenti.zip\'i doğrudan kur.'; }
     else { m.hidden = false; m.className = 'note ok'; m.textContent = 'Sunucuda yeni sürüm var: ' + r.ext + '. ' + (dir ? '“tgwatch\'tan al ve kur”a bas.' : 'Önce 1. adımda eklenti klasörünü seç (chrome://extensions\'ta “Paketlenmemiş öğe yükle” ile seçtiğin klasör).'); }
   });
+  if (!window.showDirectoryPicker) {
+    $('dir-msg').textContent = 'Bu tarayıcı klasöre yazmayı desteklemiyor (Chrome 102+ gerekir). Elle güncelle: zip\'i aç, dosyaları eklenti klasörüne kopyala, chrome://extensions → yenile.';
+    $('dir-msg').className = 'note bad';
+    $('pick').disabled = true;
+  } else {
+    try {
+      const h = await withTimeout(kv('dir'), 4000, 'Hatırlanan klasör');
+      if (h) {
+        dir = h;
+        if (await permitted(h, false)) await withTimeout(useDir(h, false), 6000, 'Klasör');
+        else { $('dir-msg').textContent = 'Klasör hatırlandı (' + h.name + '): izin için "Klasörü seç"e bas.'; $('dir-msg').className = 'note'; $('pick').textContent = 'İzin ver'; }
+      }
+    } catch (e) {
+      if (dir || /cevap vermedi|başka bir sekmede/.test(String(e && e.message))) dropRemembered(e);   // ilk kez açılışta hata yok
+    }
+  }
 })();

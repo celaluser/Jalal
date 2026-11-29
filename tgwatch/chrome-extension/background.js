@@ -11,8 +11,13 @@ async function callApi(action, payload) {
   if (!s.api || !s.key) {
     return { ok: false, error: 'Eklenti ayarları eksik: API adresi ve anahtar girin (eklenti simgesi → ayarlar).' };
   }
+  // Sunucu cevap vermezse sonsuza kadar beklenmez (sayfalar "…" da takılı kalmasın)
+  const ctl = new AbortController();
+  const ms = action === 'ext_files' ? 90000 : /^(translate|learn|import|desc|bank)/.test(action) ? 120000 : 30000;
+  const timer = setTimeout(() => ctl.abort(), ms);
   try {
     const r = await fetch(s.api, {
+      signal: ctl.signal,
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Tgwatch-Key': s.key, 'X-Tgwatch-Ext': chrome.runtime.getManifest().version },
       body: JSON.stringify(Object.assign({ action }, payload || {})),
@@ -22,7 +27,10 @@ async function callApi(action, payload) {
     const j = await r.json().catch(() => null);
     return j || { ok: false, error: 'tgwatch cevap vermedi (HTTP ' + r.status + ')' };
   } catch (e) {
+    if (e && e.name === 'AbortError') return { ok: false, error: 'tgwatch ' + Math.round(ms / 1000) + ' saniyede cevap vermedi' };
     return { ok: false, error: 'tgwatch\'a ulaşılamadı: ' + (e && e.message ? e.message : e) };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
