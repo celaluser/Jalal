@@ -123,6 +123,8 @@ function env(): array
     mkdir($dir);
     App::setConfig(['data_dir' => $dir, 'owner_id' => OWNER, 'bot_token' => '123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi', 'claude_api_key' => '']);
     $db = App::db();
+    // Haftalık özet pazartesi 09:00'dan sonra kendiliğinden gider; uyarı testlerinin mesaj sayıları gün/saate bağlı olmasın
+    $db->set('alerts_weekly_sent', date('o-\\WW'));
     $tg = new FakeTelegram();
     $flow = new Flow($db, $tg, App::config());
     return [$db, $tg, $flow];
@@ -3207,6 +3209,331 @@ test('Eklenti API: translate_desc (mod eklentiden) ve learn_desc; 20\'den fazla 
         eq(400, $api->handle(['action' => 'translate_desc', 'items' => array_fill(0, 21, ['id' => 'a', 'text' => 'x'])])[0], 'en çok 20');
     } finally {
         TgWatch\Http::$fake = null;
+    }
+});
+
+echo "Otomatik yayın (AutoPublish)\n";
+/** Sahte panel: servis listesi, ad/açıklama okuma-yazma (dillere göre), durum değiştirme; 422 senaryosu için $reject. */
+final class FakePanel
+{
+    public array $svc = [];
+    public array $nd = [];   // id => [lang => [name, description]]
+    public array $calls = [];
+    public array $reject = []; // yazılırken reddedilecek servis ID'leri (422)
+    public function add(int $id, string $name, array $x = []): void
+    {
+        $this->svc[$id] = $x + ['id' => $id, 'name' => $name, 'category_id' => 5, 'category_name' => 'Instagram İzləyici', 'category_status' => 'enabled', 'provider' => 'fastersmm.com',
+            'provider_service_id' => null, 'rate' => ['value' => '2', 'per' => 1000, 'currency_code' => 'AZN'], 'min' => 10, 'max' => 5000, 'status' => 'enabled', 'is_hidden' => false, 'refill' => false, 'cancel' => false];
+        $this->nd[$id]['az'] = ['name' => $name, 'description' => ''];
+    }
+    public function __invoke(string $url, string $method = 'GET', ?string $payload = null)
+    {
+        $path = (string)parse_url($url, PHP_URL_PATH);
+        parse_str((string)parse_url($url, PHP_URL_QUERY), $q);
+        $this->calls[] = [$method, $path, $payload === null ? null : json_decode($payload, true)];
+        $ok = static fn(array $data) => json_encode(['data' => $data, 'error_message' => '', 'error_code' => 0], JSON_UNESCAPED_UNICODE);
+        if (str_ends_with($path, '/services') && $method === 'GET') {
+            $list = array_values($this->svc);
+            foreach ($list as &$x) {
+                $x['name'] = $this->nd[$x['id']]['az']['name'];
+            }
+            return $ok(['count' => count($list), 'list' => $list]);
+        }
+        if (str_ends_with($path, '/services/names-descriptions')) {
+            $out = [];
+            foreach (array_map('intval', explode(',', (string)$q['ids'])) as $id) {
+                if (isset($this->nd[$id])) {
+                    $out[] = ['id' => $id, 'content' => [['lang_code' => 'az', 'name' => $this->nd[$id]['az']['name'], 'description' => $this->nd[$id]['az']['description']]]];
+                }
+            }
+            return $ok(['count' => count($out), 'list' => $out]);
+        }
+        if (str_ends_with($path, '/services/edit-names-descriptions')) {
+            $items = json_decode((string)$payload, true)['services'];
+            $bad = [];
+            foreach ($items as $i => $it) {
+                if (in_array($it['id'], $this->reject, true)) {
+                    $bad[] = ['index' => $i, 'id' => $it['id'], 'lang_code' => 'az', 'error_message' => 'Service not found'];
+                }
+            }
+            if ($bad) {
+                return [422, json_encode(['data' => ['services' => $bad], 'error_message' => 'Validation error', 'error_code' => 100])];
+            }
+            $applied = [];
+            foreach ($items as $it) {
+                foreach (['name', 'description'] as $f) {
+                    if (array_key_exists($f, $it)) {
+                        $this->nd[$it['id']]['az'][$f] = (string)$it[$f];
+                    }
+                }
+                $applied[] = ['id' => $it['id'], 'lang_code' => 'az'] + array_intersect_key($it, ['name' => 1, 'description' => 1]);
+            }
+            return $ok(['status' => 'success', 'processed_count' => count($applied), 'services' => $applied]);
+        }
+        if (str_ends_with($path, '/services/change-status')) {
+            $b = json_decode((string)$payload, true);
+            $ids = array_map('intval', explode(',', $b['ids']));
+            foreach ($ids as $id) {
+                $this->svc[$id]['status'] = $b['status'];
+            }
+            return $ok(['ids' => $ids, 'status' => $b['status'], 'skipped_ids' => []]);
+        }
+        return [404, '{}'];
+    }
+    public function count(string $pathEnd, string $method = 'POST'): int
+    {
+        return count(array_filter($this->calls, static fn($c) => $c[0] === $method && str_ends_with($c[1], $pathEnd)));
+    }
+}
+function apEnv(string $mode = 'on', array $extra = []): array
+{
+    [$db, $tg] = env();
+    $cfg = $extra + ['auto_publish' => $mode, 'auto_publish_ai' => 'off', 'panel_api_url' => 'https://panelbaku.com/adminapi/v2', 'panel_api_key' => 'k'] + App::config();
+    $db->run("INSERT INTO sources(kind,name,api_url,api_key,created_at) VALUES('provider','FasterSMM','https://fastersmm.com/api/v2','k',1)");
+    $db->run("INSERT INTO remote_services(source_id,service_id,name,category,rate,min,max,refill,cancel,description) VALUES
+        (1,71,'Instagram Followers | No Drop | 30 Days Refill','Instagram Followers',1.2,10,5000,1,0,'Start: 0-1 hour\nSpeed: 10K/day'),
+        (1,72,'TikTok Views | No Refill','TikTok Views',0.01,100,1000000,0,0,''),
+        (1,73,'Instagram Likes | 30 Days Refill','Instagram Likes',0.3,10,9000,1,0,'')");
+    $panel = new FakePanel();
+    $panel->add(9000, 'Köhnə servis');
+    TgWatch\PanelAdmin::$fake = \Closure::fromCallable($panel);
+    $flow = new Flow($db, $tg, $cfg);
+    return [$db, $tg, $flow, $cfg, $panel];
+}
+function tgTexts(FakeTelegram $tg): array
+{
+    return array_map(static fn($c) => (string)($c[1]['text'] ?? ''), array_filter($tg->calls, static fn($c) => in_array($c[0], ['sendMessage', 'editMessageText'], true)));
+}
+function tgButtons(FakeTelegram $tg): array
+{
+    $out = [];
+    foreach ($tg->calls as $c) {
+        foreach ($c[1]['reply_markup']['inline_keyboard'] ?? [] as $row) {
+            foreach ($row as $b) {
+                $out[] = $b['callback_data'];
+            }
+        }
+    }
+    return $out;
+}
+test('Kontrol kuralları: anlam tersine dönmesi, servis ayarıyla çelişki, gün değişmesi, uydurma sayı, Türkçe kelime', function () {
+    $C = TgWatch\ServiceCheck::class;
+    ok(in_array('Anlam tersine dönmüş: kaynak garantisiz diyor, çeviri "Qarantili"', $C::name('TikTok Views | No Refill', 'TikTok Baxış | Qarantili'), true));
+    foreach (['Non Refill', 'Not Refill', 'Refill: No', 'Refill ❌', 'Without Guarantee', 'Refill Not Available'] as $v) {
+        ok($C::guaranteeOf("X | $v")['kind'] === 'none', $v);
+    }
+    eq(['Adda qarantiya var, ama servisin ayarında refill kapalı'], $C::name('X | 30 Days Refill', 'X | 30 Gün Qarantili', ['refill' => false]));
+    eq(['Adda "Qarantisiz" yazıyor, ama servisin ayarında refill açık'], $C::name('X | No Refill', 'X | Qarantisiz', ['refill' => true]));
+    eq(['Adda 30 gün qarantiya, ama servisin ayarında 60 gün'], $C::name('X | 30 Days Refill', 'X | 30 Gün Qarantili', ['refill' => true, 'refill_days' => 60]));
+    $r = $C::name('X | 30 Days Refill', 'X | 60 Gün Qarantili');
+    ok(in_array('Garanti günü değişmiş: kaynak 30, çeviri 60', $r, true) && in_array('Adda kaynakta olmayan sayı: 60', $r, true), implode(' / ', $r));
+    eq([], $C::name('Instagram Followers | Max 50K | 5K/Day | 30 Days Refill', 'Instagram İzləyici | Maks 50K | Gündə 5K | 30 Gün Qarantili', ['refill' => true, 'refill_days' => 30]));
+    eq(['Türkçe kelime kalmış: Takipçi'], $C::name('Instagram Followers', 'Instagram Takipçi'));
+    eq(['kind' => 'days', 'days' => 30], $C::guaranteeOf('Instagram Followers | R30'));
+    eq(['Açıklama boş'], $C::description('', 'X'));
+    ok(in_array('Açıklamada Min/Maks satırı yok', $C::description('Başlama: 0-1 saat', 'X'), true));
+});
+test('Yazma metodu: 100\'erli paketler; 422\'de hatalı kayıt ayıklanır, kalanı yeniden gönderilir; boş metin gönderilmez', function () {
+    [$db, , , $cfg, $panel] = apEnv();
+    try {
+        for ($i = 1; $i <= 150; $i++) {
+            $panel->add(1000 + $i, "S$i");
+        }
+        $panel->reject = [1005];
+        $items = array_map(static fn($i) => ['id' => 1000 + $i, 'name' => "Ad $i", 'description' => $i === 7 ? '' : "Açıklama $i"], range(1, 150));
+        $r = (new TgWatch\PanelServices($db, $cfg))->editNamesDescriptions($items);
+        eq(149, count($r['applied']));
+        eq([1005 => 'Service not found'], $r['errors']);
+        eq(3, $panel->count('/services/edit-names-descriptions'), '2 paket + 1 yeniden deneme');
+        eq(100, count($panel->calls[0][2]['services']), 'ilk paket 100');
+        eq(99, count($panel->calls[1][2]['services']), 'hatalı kayıt çıkarıldı, kalanı yeniden');
+        eq(['name' => 'Ad 7', 'description' => ''], $panel->nd[1007]['az'], 'boş açıklama gönderilmedi (panel reddeder)');
+        eq('Ad 150', $panel->nd[1150]['az']['name']);
+    } finally {
+        TgWatch\PanelAdmin::$fake = null;
+    }
+});
+test('Önceden onaylanan servis: iş açılınca açıklama hazırlanır, onaylanır; import edilince ad + açıklama yazılır, doğrulanır; geri al', function () {
+    [$db, $tg, $flow, $cfg, $panel] = apEnv();
+    try {
+        $jid = $flow->createJob('api-1', time(), TgWatch\ApiWatch::text([['service_id' => 71, 'name' => 'Instagram Followers | No Drop | 30 Days Refill', 'category' => 'Instagram Followers', 'rate' => 1.2]]));
+        $p = $db->one("SELECT * FROM ap_prep WHERE source_id = 1 AND psid = '71'");
+        ok($p && $p['status'] === 'pending' && $p['desc_az'] !== '' && TgWatch\DescGen::hasMinMax($p['desc_az']), 'hazırlık: ' . json_encode($p, JSON_UNESCAPED_UNICODE));
+        ok((bool)array_filter(tgTexts($tg), static fn($t) => str_contains($t, '📄 Açıklama hazır')), 'iş mesajında açıklama durumu');
+        ok(in_array("apd:$jid", tgButtons($tg), true), 'Açıklamalar düğmesi');
+        $flow->handleUpdate(cb(9001, OWNER, "apd:$jid"));
+        ok((bool)array_filter(tgTexts($tg), static fn($t) => str_contains($t, "İş #$jid açıklamaları")), 'açıklamalar gönderildi');
+        $flow->approve($jid);
+        eq('approved', $db->one("SELECT status FROM ap_prep WHERE psid = '71'")['status']);
+        $ap = new TgWatch\AutoPublish($db, $tg, $cfg);
+        $r = $ap->run(0, true);
+        ok($r['scanned'] && $r['new'] === 0, 'ilk tarama: mevcutlar kaydedilir');
+        $panel->add(9001, 'Instagram Followers | No Drop | 30 Days Refill', ['provider_service_id' => '00071', 'refill' => true, 'refill_parameters' => ['refill_days' => 30, 'refill_type' => 'by_provider', 'sync_refill' => true]]);
+        $r = $ap->run(0, true);
+        eq([1, 0, 1, 0], [$r['new'], $r['held'], $r['written'], $r['failed']], json_encode($r));
+        $az = $panel->nd[9001]['az'];
+        ok(str_contains($az['name'], 'Qarantili') && !str_contains($az['name'], 'Refill'), 'ad yazıldı: ' . $az['name']);
+        ok(TgWatch\DescGen::hasMinMax($az['description']), 'açıklama yazıldı');
+        $it = $db->one('SELECT * FROM ap_items WHERE sid = 9001');
+        eq(['done', 'yazıldı, doğrulandı', 'Instagram Followers | No Drop | 30 Days Refill', ''], [$it['state'], $it['note'], $it['name_old'], $it['desc_old']]);
+        eq(0, $panel->count('/services/change-status'), 'onaylıydı: kapatılmadı');
+        ok((bool)array_filter(tgTexts($tg), static fn($t) => str_contains($t, '1 servis panele yazıldı')), 'bildirim');
+        eq($az['name'], (new TgWatch\Memory($db))->lookup('service', 'Instagram Followers | No Drop | 30 Days Refill'), 'bankaya öğrenildi');
+        $wb = (int)$it['wbatch'];
+        $flow->handleUpdate(cb(9002, OWNER, "ap:undo:$wb"));
+        eq(['Instagram Followers | No Drop | 30 Days Refill', ''], [$panel->nd[9001]['az']['name'], $panel->nd[9001]['az']['description']], 'geri alındı');
+        eq('undone', $db->one('SELECT state FROM ap_items WHERE sid = 9001')['state']);
+        // harfli sağlayıcı ID'si "0"a dönüşüp başka hazırlıkla eşleşmez
+        $panel->add(9013, 'Instagram Followers | Test', ['provider_service_id' => 'abc71']);
+        $ap->run(0, true);
+        eq('abc71', $db->one('SELECT psid FROM ap_items WHERE sid = 9013')['psid']);
+        eq('waiting', $db->one('SELECT state FROM ap_items WHERE sid = 9013')['state']);
+    } finally {
+        TgWatch\PanelAdmin::$fake = null;
+    }
+});
+test('Onaysız import: servis kapatılır, toplu onay kartı gelir; "Hepsini yaz" ile yazılır ve açılır; No Refill → Qarantisiz', function () {
+    [$db, $tg, $flow, $cfg, $panel] = apEnv();
+    try {
+        $ap = new TgWatch\AutoPublish($db, $tg, $cfg);
+        $ap->run(0, true);
+        $panel->add(9002, 'TikTok Views | No Refill', ['provider_service_id' => '72', 'refill' => false]);
+        $r = $ap->run(0, true);
+        eq([1, 1, 1, 0], [$r['new'], $r['held'], $r['cards'], $r['written']], json_encode($r));
+        eq('disabled', $panel->svc[9002]['status'], 'onaya kadar kapalı');
+        $it = $db->one('SELECT * FROM ap_items WHERE sid = 9002');
+        eq(['waiting', 1, 'TikTok Baxış | Qarantisiz', '[]'], [$it['state'], (int)$it['held'], $it['name_new'], $it['issues']]);
+        $b = (int)$it['batch'];
+        ok(in_array("ap:ok:$b", tgButtons($tg), true), 'kart düğmeleri: ' . implode(',', tgButtons($tg)));
+        ok((bool)array_filter(tgTexts($tg), static fn($t) => str_contains($t, 'Panele 1 yeni servis eklendi') && str_contains($t, 'onaya kadar kapalı')), 'kart metni');
+        $flow->handleUpdate(cb(9003, OWNER, "ap:ok:$b"));
+        eq(['TikTok Baxış | Qarantisiz', 'enabled'], [$panel->nd[9002]['az']['name'], $panel->svc[9002]['status']], 'yazıldı ve açıldı');
+        eq(['done', 0], [$db->one('SELECT state FROM ap_items WHERE sid = 9002')['state'], (int)$db->one('SELECT held FROM ap_items WHERE sid = 9002')['held']]);
+    } finally {
+        TgWatch\PanelAdmin::$fake = null;
+    }
+});
+test('Şüpheli servis: servis ayarıyla çelişki gösterilir; Telegram\'dan ad düzeltilir; tek tek "Kapalı bırak"', function () {
+    [$db, $tg, $flow, $cfg, $panel] = apEnv();
+    try {
+        $ap = new TgWatch\AutoPublish($db, $tg, $cfg);
+        $ap->run(0, true);
+        $panel->add(9003, 'Instagram Likes | 30 Days Refill', ['provider_service_id' => '73', 'refill' => false]); // panelde refill kapalı
+        $panel->add(9004, 'TikTok Views | No Refill', ['provider_service_id' => '72', 'refill' => false]);
+        $ap->run(0, true);
+        $it = $db->one('SELECT * FROM ap_items WHERE sid = 9003');
+        ok(str_contains($it['issues'], 'refill kapalı'), $it['issues']);
+        $b = (int)$it['batch'];
+        ok((bool)array_filter(tgTexts($tg), static fn($t) => str_contains($t, '1 temiz · ⚠️ 1 şüpheli')), implode(' || ', tgTexts($tg)));
+        $flow->handleUpdate(cb(9004, OWNER, "ap:sus:$b"));
+        ok(in_array('ap:ok1:9003', tgButtons($tg), true) && in_array('ap:sk1:9003', tgButtons($tg), true), 'tek tek düğmeler');
+        $flow->handleUpdate(cb(9005, OWNER, "ap:ed:$b"));
+        $flow->handleUpdate(msg(9006, OWNER, "9003 | Instagram Bəyəni | Qarantisiz\n12 | yanlış"));
+        $it = $db->one('SELECT * FROM ap_items WHERE sid = 9003');
+        eq(['Instagram Bəyəni | Qarantisiz', 'elle düzeltildi'], [$it['name_new'], $it['note']]);
+        ok(str_contains($it['issues'], 'Anlam tersine dönmüş'), 'düzeltilen ad yeniden kontrol edildi: ' . $it['issues']);
+        $flow->handleUpdate(cb(9007, OWNER, 'ap:sk1:9003'));
+        eq(['skipped', 'disabled'], [$db->one('SELECT state FROM ap_items WHERE sid = 9003')['state'], $panel->svc[9003]['status']], 'kapalı kaldı');
+        eq('waiting', $db->one('SELECT state FROM ap_items WHERE sid = 9004')['state'], 'diğeri hâlâ bekliyor');
+    } finally {
+        TgWatch\PanelAdmin::$fake = null;
+    }
+});
+test('İş henüz onaylanmadan import: "iş onayı bekliyor", kapalı; iş onaylanınca yazılır ve açılır. Reddedilirse ayrıca sorulur', function () {
+    [$db, $tg, $flow, $cfg, $panel] = apEnv();
+    try {
+        $jid = $flow->createJob('api-1', time(), TgWatch\ApiWatch::text([['service_id' => 72, 'name' => 'TikTok Views | No Refill', 'category' => 'TikTok Views', 'rate' => 0.01]]));
+        $ap = new TgWatch\AutoPublish($db, $tg, $cfg);
+        $ap->run(0, true);
+        $panel->add(9005, 'TikTok Views | No Refill', ['provider_service_id' => '72']);
+        $ap->run(0, true);
+        eq(['pending_job', 1, 'disabled'], [$db->one('SELECT state FROM ap_items WHERE sid = 9005')['state'], (int)$db->one('SELECT held FROM ap_items WHERE sid = 9005')['held'], $panel->svc[9005]['status']]);
+        eq(null, $db->one('SELECT batch FROM ap_items WHERE sid = 9005')['batch'], 'iş onayı beklenir: ayrıca kart gönderilmez');
+        $flow->approve($jid);
+        eq('ready', $db->one('SELECT state FROM ap_items WHERE sid = 9005')['state']);
+        $ap->run(0, false);
+        eq(['done', 'enabled', 'TikTok Baxış | Qarantisiz'], [$db->one('SELECT state FROM ap_items WHERE sid = 9005')['state'], $panel->svc[9005]['status'], $panel->nd[9005]['az']['name']]);
+        // reddedilen iş: import edilmiş servis için ayrıca kart
+        $jid2 = $flow->createJob('api-1', time() + 5, TgWatch\ApiWatch::text([['service_id' => 73, 'name' => 'Instagram Likes | 30 Days Refill', 'category' => 'Instagram Likes', 'rate' => 0.3]]));
+        $panel->add(9006, 'Instagram Likes | 30 Days Refill', ['provider_service_id' => '73', 'refill' => true]);
+        $ap->run(0, true);
+        eq('pending_job', $db->one('SELECT state FROM ap_items WHERE sid = 9006')['state']);
+        $flow->reject($jid2);
+        eq('waiting', $db->one('SELECT state FROM ap_items WHERE sid = 9006')['state']);
+        $ap->run(0, false);
+        ok($db->one('SELECT batch FROM ap_items WHERE sid = 9006')['batch'] !== null, 'onay kartına girdi');
+    } finally {
+        TgWatch\PanelAdmin::$fake = null;
+    }
+});
+test('Deneme modu: panele hiç yazılmaz, servis kapatılmaz; ne yapılacağı bota bir kez yazılır', function () {
+    [$db, $tg, $flow, $cfg, $panel] = apEnv('dry');
+    try {
+        $ap = new TgWatch\AutoPublish($db, $tg, $cfg);
+        $ap->run(0, true);
+        $panel->add(9007, 'TikTok Views | No Refill', ['provider_service_id' => '72']);
+        $ap->run(0, true);
+        $b = (int)$db->one('SELECT batch FROM ap_items WHERE sid = 9007')['batch'];
+        $flow->handleUpdate(cb(9008, OWNER, "ap:ok:$b"));
+        $ap->run(0, false);
+        eq([0, 0, 'enabled', 'TikTok Views | No Refill'], [$panel->count('/services/edit-names-descriptions'), $panel->count('/services/change-status'), $panel->svc[9007]['status'], $panel->nd[9007]['az']['name']]);
+        eq(1, count(array_filter(tgTexts($tg), static fn($t) => str_contains($t, 'Deneme modu'))), 'bir kez');
+        eq(['ready', 1], [$db->one('SELECT state FROM ap_items WHERE sid = 9007')['state'], (int)$db->one('SELECT dry_noted FROM ap_items WHERE sid = 9007')['dry_noted']]);
+    } finally {
+        TgWatch\PanelAdmin::$fake = null;
+    }
+});
+test('"Temiz olanları onaysız yaz": ad bankadan + kontrol temiz → sorulmadan yazılır; şüpheli olan sorulur', function () {
+    [$db, $tg, , $cfg, $panel] = apEnv('on', ['auto_publish_trust' => 'clean']);
+    try {
+        (new TgWatch\Memory($db))->learn('service', 'TikTok Views | No Refill', 'TikTok Baxış | Qarantisiz', 'manual');
+        $ap = new TgWatch\AutoPublish($db, $tg, $cfg);
+        $ap->run(0, true);
+        $panel->add(9008, 'TikTok Views | No Refill', ['provider_service_id' => '72']);
+        $panel->add(9009, 'Instagram Likes | 30 Days Refill', ['provider_service_id' => '73', 'refill' => false]);
+        $r = $ap->run(0, true);
+        $it = $db->one('SELECT * FROM ap_items WHERE sid = 9008');
+        eq(['done', null, 'TikTok Baxış | Qarantisiz'], [$it['state'], $it['batch'], $panel->nd[9008]['az']['name']], 'sorulmadan (karta girmeden) yazıldı');
+        eq('enabled', $panel->svc[9008]['status'], 'yazılıp açıldı');
+        eq(['waiting', 'disabled'], [$db->one('SELECT state FROM ap_items WHERE sid = 9009')['state'], $panel->svc[9009]['status']], 'şüpheli sorulur, kapalı');
+        eq(1, $r['cards']);
+    } finally {
+        TgWatch\PanelAdmin::$fake = null;
+    }
+});
+
+test('AI hakemi: DeepSeek puanı kaydedilir; düşük puan şüpheli sayılır ve kartta görünür; AI cevap vermezse kart AI\'sız gider', function () {
+    [$db, $tg, , $cfg, $panel] = apEnv('on', ['auto_publish_ai' => 'on']);
+    $db->set('deepseek_api_key', 'sk-' . str_repeat('y', 30));
+    $asked = [];
+    TgWatch\Http::$fake = static function ($method, $url, $headers, $body) use (&$asked) {
+        $u = json_decode(json_decode((string)$body, true)['messages'][1]['content'], true);
+        $asked[] = $u['items'];
+        $out = array_map(static fn($i) => ['id' => $i['id'], 'score' => str_contains($i['src'], 'Likes') ? 2 : 5, 'note' => str_contains($i['src'], 'Likes') ? 'məna fərqlidir' : 'yaxşı'], $u['items']);
+        return ['status' => 200, 'error' => '', 'body' => json_encode(['choices' => [['message' => ['content' => json_encode(['items' => $out], JSON_UNESCAPED_UNICODE)]]]], JSON_UNESCAPED_UNICODE)];
+    };
+    try {
+        $ap = new TgWatch\AutoPublish($db, $tg, $cfg);
+        $ap->run(0, true);
+        $panel->add(9010, 'TikTok Views | No Refill', ['provider_service_id' => '72']);
+        $panel->add(9011, 'Instagram Likes | 30 Days Refill', ['provider_service_id' => '73', 'refill' => true]);
+        $ap->run(0, true);   // tarama: hazırlık, AI bekliyor → kart henüz yok
+        eq(0, (int)($db->one('SELECT COUNT(*) c FROM ap_items WHERE batch IS NOT NULL')['c']), 'AI bitmeden kart gitmez');
+        $r = $ap->run(0, false); // AI puanlar, kart gider
+        eq([2, 1], [$r['ai'], $r['cards']], json_encode($r));
+        eq([5, 2], [(int)$db->one('SELECT ai_score FROM ap_items WHERE sid = 9010')['ai_score'], (int)$db->one('SELECT ai_score FROM ap_items WHERE sid = 9011')['ai_score']]);
+        ok((bool)array_filter(tgTexts($tg), static fn($t) => str_contains($t, '1 temiz · ⚠️ 1 şüpheli') && str_contains($t, '🤖2')), implode(' || ', tgTexts($tg)));
+        eq('TikTok Views | No Refill', $asked[0][0]['src'], 'AI\'a aslı ve çeviri birlikte gider');
+        // AI hata verirse: kart beklemeden AI puanı olmadan gider
+        TgWatch\Http::$fake = static fn() => ['status' => 500, 'error' => '', 'body' => ''];
+        $panel->add(9012, 'Instagram Followers | No Drop | 30 Days Refill', ['provider_service_id' => '71', 'refill' => true]);
+        $ap->run(0, true);
+        $r = $ap->run(0, false);
+        $it = $db->one('SELECT * FROM ap_items WHERE sid = 9012');
+        ok($it['batch'] !== null && $it['ai_score'] === null, 'AI\'sız kart: ' . json_encode($it, JSON_UNESCAPED_UNICODE));
+    } finally {
+        TgWatch\Http::$fake = null;
+        TgWatch\PanelAdmin::$fake = null;
     }
 });
 

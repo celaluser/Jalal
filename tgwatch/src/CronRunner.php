@@ -124,6 +124,20 @@ final class CronRunner
                 }
             }
             if (!$test) {
+                try {
+                    $ap = AutoPublish::cron($db, App::telegram(), $this->config, $deadline);
+                    if ($ap && ($ap['new'] || $ap['written'] || $ap['failed'] || $ap['cards'] || $ap['error'] !== '')) {
+                        $say('Otomatik yayın: ' . ($ap['error'] !== '' ? '✗ ' . $ap['error'] : "{$ap['new']} yeni servis, {$ap['held']} kapatıldı, {$ap['cards']} onay kartı, {$ap['written']} yazıldı, {$ap['failed']} hata"));
+                    }
+                    if ($ap && $ap['error'] !== '') {
+                        $errors++;
+                    }
+                } catch (\Throwable $e) {
+                    $errors++;
+                    $db->log('error', 'cron', 'Otomatik yayın: ' . $e->getMessage());
+                }
+            }
+            if (!$test) {
                 foreach ((new Rivals($db, $this->config))->cron($deadline) as $r) {
                     if (!$r['ok']) {
                         $errors++;

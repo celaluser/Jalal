@@ -675,12 +675,15 @@ final class DescGen
         $pos = (int)($this->db->one('SELECT MAX(pos) m FROM panel_desc')['m'] ?? 0);
         $byCat = [];
         $fix = [];
+        // otomatik yayın açıklamayı API ile yazacaksa eklenti aynı servise ayrıca öneri göstermesin
+        $apOwn = (new AutoPublish($this->db, null, $config))->enabled() && ($config['auto_publish_desc'] ?? 'on') !== 'off'
+            ? array_flip(array_map('intval', array_column($this->db->all("SELECT sid FROM ap_items WHERE state NOT IN ('skipped','failed','undone')"), 'sid'))) : [];
         foreach ($new as $sv) {
             $own = ($nd[$sv['id']] ?? [])['az'] ?? (($nd[$sv['id']] ?? []) ? reset($nd[$sv['id']]) : []);
             $desc = trim((string)($own['description'] ?? ''));
             $this->db->run('INSERT OR REPLACE INTO panel_desc(id, name, category_id, category_name, status, description, min, max, refill, cancel, at, pos) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
                 [(int)$sv['id'], $sv['name'], $sv['category_id'], $sv['category_name'], $sv['status'], $desc, $sv['min'] ?? null, $sv['max'] ?? null, !empty($sv['refill']) ? 1 : 0, !empty($sv['cancel']) ? 1 : 0, time(), ++$pos]);
-            if ($desc === '') {
+            if ($desc === '' && !isset($apOwn[(int)$sv['id']])) {
                 $byCat[(int)$sv['category_id']][] = (int)$sv['id'];
             } elseif (!self::hasMinMax($desc)) {
                 $fix[] = (int)$sv['id']; // import'ta yazılmış ama Min/Maks eksik: düzeltme önerisi

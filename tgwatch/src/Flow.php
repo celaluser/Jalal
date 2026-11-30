@@ -66,6 +66,11 @@ final class Flow
         return new Ai($this->db, $this->config);
     }
 
+    public function autoPublish(): AutoPublish
+    {
+        return new AutoPublish($this->db, $this->tg, $this->config);
+    }
+
     public function publisher(): Publisher
     {
         if ($this->publisher === null) {
@@ -143,6 +148,11 @@ final class Flow
             $this->supersedeItems((int)$oldId, $sids, $id);
         }
         $this->db->log('info', 'flow', "İş #$id oluşturuldu: @$channel/$msgId, " . count($items) . ' servis');
+        try { // otomatik yayın: import öncesi açıklama hazırlığı ve kontrol
+            $this->autoPublish()->prepareJob($id);
+        } catch (\Throwable $e) {
+            $this->db->log('warn', 'bot', "İş #$id açıklama hazırlığı: " . $e->getMessage());
+        }
         if ($this->autoApprovable($channel, $items, $aiState)) { // kanal "banka %100 ise otomatik onayla" modunda
             $this->db->log('info', 'flow', "İş #$id otomatik onaylandı (tüm adlar bankadan)");
             $this->approve($id);
@@ -412,6 +422,13 @@ final class Flow
         $head .= "\n";
         $body = '';
         $shown = 0;
+        $apLines = [];
+        if (in_array($job['status'], ['new', 'awaiting', 'editing'], true)) {
+            try {
+                $apLines = $this->autoPublish()->jobLines($job);
+            } catch (\Throwable) {
+            }
+        }
         foreach ($job['items'] as $it) {
             $x = $info['items'][(int)$it['id']] ?? null;
             $extra = '';
@@ -435,6 +452,7 @@ final class Flow
                 . '🇦🇿 <b>' . $e($it['az']) . "</b>\n"
                 . ($it['unknown'] ? '⚠️ Sözlükte yok: ' . $e(implode(', ', $it['unknown'])) . "\n" : '')
                 . (!empty($it['ai_note']) ? '🤖 ' . $e(mb_strimwidth($it['ai_note'], 0, 160, '…')) . "\n" : '')
+                . (isset($apLines[(int)$it['id']]) ? $e($apLines[(int)$it['id']]) . "\n" : '')
                 . $extra
                 . "\n";
             if (mb_strlen($head . $body . $block) > 3500) {
@@ -455,6 +473,9 @@ final class Flow
                 [['text' => '✅ Onayla', 'callback_data' => "ok:$id"], ['text' => '✏️ Düzenle', 'callback_data' => "ed:$id"]],
                 [['text' => '🔄 Yeniden oluştur', 'callback_data' => "rg:$id"], ['text' => '❌ Reddet', 'callback_data' => "rj:$id"]],
             ];
+            if ($apLines) {
+                $kb[] = [['text' => '📄 Açıklamalar', 'callback_data' => "apd:$id"]];
+            }
         } elseif ($status === 'failed') {
             $foot = '⛔ Yayın hatası: ' . $e($job['note']);
             $kb = [[['text' => '🔁 Tekrar yayınla', 'callback_data' => "ok:$id"], ['text' => '❌ Reddet', 'callback_data' => "rj:$id"]]];
@@ -489,6 +510,11 @@ final class Flow
         $this->db->log($r['ok'] ? 'info' : 'error', 'publish', "İş #$id: " . $r['message']);
         if ($r['ok']) {
             $this->learnFromJob($job);
+            try {
+                $this->autoPublish()->approveJob($this->db->job($id) ?? $job);
+            } catch (\Throwable $e) {
+                $this->db->log('warn', 'bot', "İş #$id otomatik yayın onayı: " . $e->getMessage());
+            }
         }
         $this->sendPreview($id);
         if ($status === 'published') {
@@ -524,6 +550,13 @@ final class Flow
         }
         $this->clearEditing($id);
         $this->db->log('info', 'flow', "İş #$id reddedildi");
+        try {
+            if ($job = $this->db->job($id)) {
+                $this->autoPublish()->rejectJob($job);
+            }
+        } catch (\Throwable $e) {
+            $this->db->log('warn', 'bot', "İş #$id otomatik yayın reddi: " . $e->getMessage());
+        }
         $this->sendPreview($id);
         return 'Reddedildi.';
     }
@@ -867,6 +900,33 @@ final class Flow
             $this->resolveNotice((int)$nm[2], $nm[1] === 'nd' ? 'done' : 'ignored');
             return;
         }
+        if (preg_match('/^apd:(\d+)$/', (string)($cb['data'] ?? ''), $am)) { // işin hazırlanan açıklamaları
+            $reply = 'Hata oluştu';
+            $this->safe(function () use ($am, &$reply): void {
+                $reply = $this->autoPublish()->sendJobDescriptions((int)$am[1]);
+            });
+            $this->safe(fn() => $this->tg->answerCallback((string)$cb['id'], $reply));
+            return;
+        }
+        if (preg_match('/^ap:(ok|ok1|undo|sus|desc|ed|no|sk1):\d+$/', (string)($cb['data'] ?? ''), $am)) { // otomatik yayın onay kartı
+            $slow = in_array($am[1], ['ok', 'ok1', 'undo'], true); // panele yazar: önce yanıtla (Telegram uzun beklemez)
+            if ($slow) {
+                $this->safe(fn() => $this->tg->answerCallback((string)$cb['id'], 'İşleniyor…'));
+            }
+            $reply = 'Hata oluştu, Kayıtlar\'a bak';
+            $this->safe(function () use ($cb, &$reply): void {
+                $reply = $this->autoPublish()->callback((string)$cb['data']);
+            });
+            if ($slow) {
+                if ($am[1] === 'undo') {
+                    $this->safe(fn() => $this->tg->sendMessage($this->owner(), '↶ ' . Telegram::esc($reply)));
+                }
+            } else {
+                $this->safe(fn() => $this->tg->answerCallback((string)$cb['id'], $reply));
+            }
+            $this->db->log('info', 'bot', 'Otomatik yayın ' . $cb['data'] . ': ' . $reply);
+            return;
+        }
         if (preg_match('/^(ps|pk|pa):/', (string)($cb['data'] ?? ''))) { // panel yönetimi (Admin API)
             $reply = (new PanelBot($this->db, $this->tg, $this->config))->callback((string)$cb['data'], $cb['message']['chat']['id'] ?? $this->owner(), (int)($cb['message']['message_id'] ?? 0));
             $this->safe(fn() => $this->tg->answerCallback((string)$cb['id'], $reply));
@@ -932,6 +992,20 @@ final class Flow
         }
         if ($share && $text !== '' && $text[0] !== '/') {
             $this->safe(fn() => (new ImportShare($this->db, $this->tg, $this->config))->applyEdit($share, $text, (int)($msg['message_id'] ?? 0)));
+            return;
+        }
+        $apEdit = (int)$this->db->get('editing_ap', '0');
+        if ($apEdit && $text === '/iptal') {
+            $this->db->set('editing_ap', '');
+            $this->safe(fn() => $this->tg->sendMessage($chat, 'Ad düzeltme iptal edildi.'));
+            return;
+        }
+        if ($apEdit && $text !== '' && $text[0] !== '/') {
+            $this->db->set('editing_ap', '');
+            $this->safe(function () use ($apEdit, $text, $chat): void {
+                $r = $this->autoPublish()->applyEdits($apEdit, $text);
+                $this->tg->sendMessage($chat, "✏️ {$r['changed']} ad düzeltildi; kart güncellendi." . ($r['errors'] ? "\n⚠️ " . Telegram::esc(implode("\n⚠️ ", $r['errors'])) : ''));
+            });
             return;
         }
         $editing = (int)$this->db->get('editing_job', '0');

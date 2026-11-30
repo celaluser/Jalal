@@ -27,6 +27,7 @@ final class Admin
     use RivalPages;
     use ApiPages;
     use DescPages;
+    use AutoPublishPages;
 
     private const PER_PAGE = 30;
     private const OPEN = ['new', 'awaiting', 'editing'];
@@ -102,6 +103,7 @@ final class Admin
             'dict' => $this->dict(),
             'bank' => $this->bank(),
             'desc' => $this->descPage(),
+            'autopub' => $this->autoPublishPage(),
             'sources' => $this->sourcesPage(),
             'learn' => $this->learnPage(),
             'rivals' => $this->rivalsPage(),
@@ -1172,7 +1174,7 @@ final class Admin
     {
         $id = (int)($_POST['id'] ?? 0);
         try {
-            if ($this->postBank($p) || $this->postSecurity($p) || $this->postChanges($p) || $this->postSettings($p) || $this->postTools($p) || $this->postLearn($p) || $this->postRival($p) || $this->postRivalLearn($p) || $this->postDesc($p) || $this->postApi($p)) {
+            if ($this->postBank($p) || $this->postSecurity($p) || $this->postChanges($p) || $this->postSettings($p) || $this->postTools($p) || $this->postLearn($p) || $this->postRival($p) || $this->postRivalLearn($p) || $this->postDesc($p) || $this->postApi($p) || $this->postAutoPublish($p)) {
                 return;
             }
             switch ($p) {
@@ -1415,6 +1417,8 @@ final class Admin
                 $this->redirect('sources');
             } elseif (str_starts_with($p, 'desc_')) {
                 $this->redirect('desc');
+            } elseif (str_starts_with($p, 'ap_')) {
+                $this->redirect('autopub');
             } elseif (str_starts_with($p, 'tm_') || str_starts_with($p, 'panel_') || $p === 'match_run') {
                 $this->redirect('bank');
             } elseif (str_starts_with($p, 'rival_')) {

@@ -169,6 +169,17 @@ SQL);
                 $this->pdo->exec("ALTER TABLE sources ADD COLUMN $col $def");
             }
         }
+        // Otomatik yayın (AutoPublish): import öncesi hazırlık, paneldeki yeni servisler, onay kartları
+        $this->pdo->exec("CREATE TABLE IF NOT EXISTS ap_prep (source_id INTEGER NOT NULL, psid TEXT NOT NULL, job_id INTEGER, name_src TEXT NOT NULL DEFAULT '', name_az TEXT NOT NULL DEFAULT '',
+            desc_az TEXT NOT NULL DEFAULT '', issues TEXT NOT NULL DEFAULT '[]', via TEXT NOT NULL DEFAULT '', ai_score INTEGER, ai_note TEXT NOT NULL DEFAULT '', ai_state TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'pending', updated_at INTEGER NOT NULL, PRIMARY KEY(source_id, psid))");
+        $this->pdo->exec("CREATE TABLE IF NOT EXISTS ap_items (sid INTEGER PRIMARY KEY, source_id INTEGER NOT NULL DEFAULT 0, psid TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT '',
+            batch INTEGER, wbatch INTEGER, name_src TEXT NOT NULL DEFAULT '', name_new TEXT NOT NULL DEFAULT '', desc_new TEXT NOT NULL DEFAULT '', name_old TEXT, desc_old TEXT,
+            issues TEXT NOT NULL DEFAULT '[]', ai_score INTEGER, ai_note TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, held INTEGER NOT NULL DEFAULT 0, dry_noted INTEGER NOT NULL DEFAULT 0,
+            note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)");
+        $this->pdo->exec('CREATE INDEX IF NOT EXISTS ap_items_state ON ap_items(state, batch)');
+        $this->pdo->exec('CREATE TABLE IF NOT EXISTS ap_seen (id INTEGER PRIMARY KEY, first_seen INTEGER NOT NULL)');
+        $this->pdo->exec('CREATE TABLE IF NOT EXISTS ap_batches (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER NOT NULL, kind TEXT NOT NULL, msg_id INTEGER, reminded INTEGER NOT NULL DEFAULT 0)');
         $this->pdo->exec('CREATE TABLE IF NOT EXISTS cron_runs (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, seconds REAL NOT NULL, errors INTEGER NOT NULL, jobs INTEGER NOT NULL DEFAULT 0, notices INTEGER NOT NULL DEFAULT 0)');
         foreach (['jobs', 'notices'] as $t) {
             if (!in_array('also_json', array_column($this->pdo->query("PRAGMA table_info($t)")->fetchAll(), 'name'), true)) {

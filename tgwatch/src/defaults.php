@@ -76,6 +76,13 @@ return [
     'balance_low' => '',      // düşük bakiye eşiği: "USD=5, TRY=200"
     'rival_minutes' => 360,   // rakip fiyatları kaç dakikada bir çekilsin
     'rival_alert_pct' => 10,  // rakip bu kadar % ucuzsa bota haber ver
+    'auto_publish' => 'off', // otomatik yayın: off | dry (deneme) | on
+    'auto_publish_hold' => 'on',
+    'auto_publish_trust' => 'ask',
+    'auto_publish_desc' => 'on',
+    'auto_publish_ai' => 'on',
+    'auto_publish_lang' => '',
+    'auto_publish_minutes' => 3,
     'api_watch_minutes' => 30, // izleme açık sağlayıcıların API'si kaç dakikada bir kontrol edilsin
 
     // Öncelikli sağlayıcının numarası (Ayarlar'dan seçilir); boş: kapalı.

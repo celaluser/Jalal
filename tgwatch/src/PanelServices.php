@@ -7,7 +7,9 @@ namespace TgWatch;
  * Admin API v2'nin servis işlemleri (Kasım 2026'da eklendi):
  *   GET /services                    servis listesi: kategori, sağlayıcı, sağlayıcı servis ID'si, fiyatlar, durum
  *   GET /services/names-descriptions servis adları ve açıklamaları (dillere göre)
- *   (POST /services/change-status    servis aç/kapat: henüz kullanılmıyor)
+ *   POST /services/change-status     servis aç/kapat (PanelBot, AutoPublish)
+ *   POST /services/edit-names-descriptions  ad ve açıklama yazma, dillere göre (AutoPublish; en çok 100 kayıt/istek,
+ *                                    tek hatalı kayıt bütün paketi reddeder: 422 "Nothing is saved")
  *
  * Bununla eşleştirme tahmin olmaktan çıkar: panel her servisin hangi sağlayıcının hangi servisi olduğunu söyler.
  *   - Ad çifti:       sağlayıcı servisinin adı (remote_services) → senin panelindeki ad      (tm kind=service, origin=panel)
@@ -21,6 +23,8 @@ final class PanelServices
 {
     public const LANGS = 'az,en,tr,ru';
     private const REPORT = 'panel_exact_report';
+    /** @var array<string,int>|null sağlayıcı adı → kaynak no (sourceIdFor önbelleği) */
+    private ?array $provIdx = null;
 
     public function __construct(private Db $db, private array $config)
     {
@@ -50,27 +54,7 @@ final class PanelServices
     /** @return array<mixed> */
     private function call(string $method, string $pathQuery, ?array $json): array
     {
-        if (!preg_match('~^https://~i', $this->url())) {
-            throw new \InvalidArgumentException('Panel API adresi https:// ile başlamalı (Ayarlar → Yayın ve panel API).');
-        }
-        $full = $this->url() . $pathQuery;
-        $payload = $json === null ? null : (string)json_encode($json, JSON_UNESCAPED_UNICODE);
-        if (PanelAdmin::$fake !== null) {
-            $body = (string)(PanelAdmin::$fake)($full, $method, $payload);
-            $status = 200;
-        } else {
-            $h = ['X-Api-Key: ' . $this->key(), 'Accept: application/json'];
-            if ($payload !== null) {
-                $h[] = 'Content-Type: application/json';
-            }
-            $r = Http::request($method, $full, $h, $payload, 30);
-            if ($r['error'] !== '') {
-                throw new \RuntimeException('Bağlantı hatası: ' . $r['error']);
-            }
-            $body = $r['body'];
-            $status = (int)$r['status'];
-        }
-        $d = json_decode($body, true);
+        [$status, $d, $body] = $this->raw($method, $pathQuery, $json);
         $msg = is_array($d) ? trim((string)($d['error_message'] ?? '')) : '';
         if ($status === 401 || $status === 403) {
             throw new \RuntimeException('Yetki yok (HTTP ' . $status . ')' . ($msg !== '' ? ': ' . $msg : '') . '. Panelde Admin API anahtarının ayarlarından bu işleme izin ver.');
@@ -85,6 +69,35 @@ final class PanelServices
             throw new \RuntimeException('Panel hatası' . ($msg !== '' ? ': ' . $msg : ' (HTTP ' . $status . ')'));
         }
         return $d;
+    }
+
+    /**
+     * Ham istek. PanelAdmin::$fake testlerde ağın yerine geçer: gövde (HTTP 200) ya da [durum, gövde] döndürebilir.
+     * @return array{0:int,1:mixed,2:string} [HTTP durumu, çözülmüş JSON, ham gövde]
+     */
+    private function raw(string $method, string $pathQuery, ?array $json): array
+    {
+        if (!preg_match('~^https://~i', $this->url())) {
+            throw new \InvalidArgumentException('Panel API adresi https:// ile başlamalı (Ayarlar → Yayın ve panel API).');
+        }
+        $full = $this->url() . $pathQuery;
+        $payload = $json === null ? null : (string)json_encode($json, JSON_UNESCAPED_UNICODE);
+        if (PanelAdmin::$fake !== null) {
+            $res = (PanelAdmin::$fake)($full, $method, $payload);
+            [$status, $body] = is_array($res) ? [(int)$res[0], (string)$res[1]] : [200, (string)$res];
+        } else {
+            $h = ['X-Api-Key: ' . $this->key(), 'Accept: application/json'];
+            if ($payload !== null) {
+                $h[] = 'Content-Type: application/json';
+            }
+            $r = Http::request($method, $full, $h, $payload, 30);
+            if ($r['error'] !== '') {
+                throw new \RuntimeException('Bağlantı hatası: ' . $r['error']);
+            }
+            $body = $r['body'];
+            $status = (int)$r['status'];
+        }
+        return [$status, json_decode($body, true), $body];
     }
 
     private static function money($v): ?float
@@ -103,7 +116,7 @@ final class PanelServices
     /** Bir sayfa servis (isteğe bağlı süzgeçlerle: ids, category_id, category_name, status, provider…). @return array{list:list<array>,raw:int} */
     public function servicesPage(int $offset, int $limit = 1000, array $filter = []): array
     {
-        $d = $this->get('/services', $filter + ['offset' => $offset, 'limit' => $limit]);
+        $d = $this->get('/services', $filter + ['offset' => $offset, 'limit' => $limit, 'include' => 'refill_parameters']);
         $list = $d['data']['list'] ?? ($d['data'] ?? []);
         $out = [];
         foreach (is_array($list) ? $list : [] as $s) {
@@ -128,6 +141,7 @@ final class PanelServices
                 'hidden' => !empty($s['is_hidden']),
                 'refill' => !empty($s['refill']),
                 'cancel' => !empty($s['cancel']),
+                'refill_days' => self::intOrNull($s['refill_parameters']['refill_days'] ?? null),
             ];
         }
         return ['list' => $out, 'raw' => is_array($list) ? count($list) : 0];
@@ -233,6 +247,98 @@ final class PanelServices
     }
 
     /**
+     * Ad / açıklama yazma (POST /services/edit-names-descriptions). En çok 100 kayıt/istek; paketlere bölünür.
+     * Panel tek hatalı kayıtta paketin tamamını reddeder (422, "Nothing is saved"): hatalı kayıtlar ayıklanır, kalanı yeniden gönderilir.
+     * Kayıt: ['id' => 9001, 'lang_code' => null|'az', 'name' => ?string, 'description' => ?string] — anahtar yoksa o alan değişmez,
+     * null o dildeki çeviriyi siler (varsayılan dilin adı silinemez). Boş metin gönderilmez (panel kabul etmiyor).
+     * @param list<array{id:int,lang_code?:?string,name?:?string,description?:?string}> $items
+     * @return array{applied:array<int,array{name?:?string,description?:?string,lang_code:string}>,errors:array<int,string>}
+     */
+    public function editNamesDescriptions(array $items): array
+    {
+        $applied = [];
+        $errors = [];
+        $clean = [];
+        foreach ($items as $it) {
+            $row = ['id' => (int)($it['id'] ?? 0)];
+            if ($row['id'] <= 0) {
+                continue;
+            }
+            if (array_key_exists('lang_code', $it) && $it['lang_code'] !== null && $it['lang_code'] !== '') {
+                $row['lang_code'] = strtolower((string)$it['lang_code']);
+            }
+            foreach (['name' => 1000, 'description' => 3000] as $f => $max) {
+                if (!array_key_exists($f, $it)) {
+                    continue;
+                }
+                $v = $it[$f] === null ? null : trim(str_replace(["\r\n", "\r"], "\n", (string)$it[$f]));
+                if ($v === '') {
+                    continue; // boş metin reddedilir; silmek için null gönderilmeli
+                }
+                if ($v !== null && mb_strlen($v) > $max) {
+                    $errors[$row['id']] = ($f === 'name' ? 'Ad' : 'Açıklama') . " $max karakterden uzun";
+                    continue 2;
+                }
+                $row[$f] = $v;
+            }
+            if (count($row) > 1 + (isset($row['lang_code']) ? 1 : 0)) {
+                $clean[] = $row;
+            }
+        }
+        $sent = 0;
+        foreach (array_chunk($clean, 100) as $chunk) {
+            for ($try = 0; $try < 3 && $chunk; $try++) {
+                if ($sent++ > 0) {
+                    usleep(250000); // saniyede 5 istek sınırı
+                }
+                [$status, $d, $body] = $this->raw('POST', '/services/edit-names-descriptions', ['services' => array_values($chunk)]);
+                if ($status === 200 && is_array($d) && (int)($d['error_code'] ?? 0) === 0) {
+                    foreach ((array)($d['data']['services'] ?? []) as $a) {
+                        if (is_array($a) && isset($a['id'])) {
+                            $applied[(int)$a['id']] = array_intersect_key($a, ['name' => 1, 'description' => 1]) + ['lang_code' => (string)($a['lang_code'] ?? '')];
+                        }
+                    }
+                    if (!($d['data']['services'] ?? null)) { // cevap biçimi farklıysa: hata yoksa gönderilenler uygulandı say
+                        foreach ($chunk as $c) {
+                            $applied[$c['id']] = array_intersect_key($c, ['name' => 1, 'description' => 1]) + ['lang_code' => (string)($c['lang_code'] ?? '')];
+                        }
+                    }
+                    continue 2;
+                }
+                $msg = is_array($d) ? trim((string)($d['error_message'] ?? '')) : '';
+                if ($status === 401 || $status === 403) {
+                    throw new \RuntimeException('Yetki yok: panelde Admin API anahtarına "Edit names and descriptions" iznini ver' . ($msg !== '' ? " ($msg)" : '') . '.');
+                }
+                if ($status === 429) {
+                    sleep(1);
+                    continue;
+                }
+                $bad = [];
+                foreach (is_array($d) ? (array)($d['data']['services'] ?? []) : [] as $e) { // 422: hatalı kayıtlar sırayla
+                    if (is_array($e) && isset($e['index'])) {
+                        $bad[(int)$e['index']] = trim((string)($e['error_message'] ?? 'geçersiz'));
+                    }
+                }
+                if (!$bad) { // istek düzeyinde hata: bu paketteki hepsi hatalı
+                    foreach ($chunk as $c) {
+                        $errors[$c['id']] = $msg !== '' ? $msg : 'Panel hatası (HTTP ' . $status . ')' . ($body !== '' && !is_array($d) ? ': ' . mb_substr(strip_tags($body), 0, 80) : '');
+                    }
+                    continue 2;
+                }
+                foreach ($bad as $i => $m) {
+                    if (isset($chunk[$i])) {
+                        $errors[$chunk[$i]['id']] = $m;
+                        unset($chunk[$i]);
+                    }
+                }
+                $chunk = array_values($chunk); // kalanlar yeniden gönderilir
+            }
+        }
+        $this->db->log($errors ? 'warn' : 'info', 'bot', 'Panelde ' . count($applied) . ' servisin adı/açıklaması yazıldı' . ($errors ? ', ' . count($errors) . ' hata: ' . implode('; ', array_slice(array_map(static fn($k, $v) => "#$k $v", array_keys($errors), $errors), 0, 5)) : ''));
+        return ['applied' => $applied, 'errors' => $errors];
+    }
+
+    /**
      * Panelde açık diller (LANGS içinden). Kapalı bir dil istenirse panel isteğin tamamını reddeder
      * ("Language is not active in the panel"), bu yüzden her dil tek tek denenir.
      * @return list<string>
@@ -269,6 +375,13 @@ final class PanelServices
             }
         }
         return $idx;
+    }
+
+    /** Panelin verdiği sağlayıcı adı/alan adı → tgwatch'taki sağlayıcı kaynak no (yoksa null). */
+    public function sourceIdFor(string $provider): ?int
+    {
+        $this->provIdx ??= $this->providerIndex();
+        return $this->sourceFor($provider, $this->provIdx);
     }
 
     private function sourceFor(string $provider, array $idx): ?int

@@ -21,6 +21,7 @@ Onaydan sonra yayın yapar. Her şeyi web panelden izleyebilirsin.
 | Sağlayıcı/panel API'sinden gerçek senkron | **Denenmedi** (bu ortamdan erişim yok) |
 | Ayarlar sayfası, şifre değiştirme, oturumlar, tema/vurgu, temizlik, CSV, kanal filtresi | Otomatik testler + tarayıcıda denendi (Chromium) |
 | Ekleme paketi, servis değişikliği duyuruları, uyarılar, Telegram ile giriş, yedek | Otomatik testler + sahte Telegram ile yerel panel. Gerçek Telegram'la **denenmedi** |
+| Otomatik yayın (Admin API ile ad/açıklama yazma, kapatma/açma, onay kartı, geri alma) | Otomatik testler (sahte panel + sahte DeepSeek) + tarayıcıda web sayfası. Gerçek panele yazma **denenmedi** |
 
 ## Dosyalar
 
@@ -311,6 +312,24 @@ Rakip panelin adları zaten Azerice; İngilizce karşılık şöyle bulunur: rak
 - **Uygula** sözlüğe işler ve açık işlerin çevirisini yeniler; **Gerekmez** dediğin öneri bir daha gösterilmez (yeniden analizde de).
 - Rakip, senin sağlayıcılarından almıyorsa eşleşme çıkmaz; sağlayıcı ekledikçe artar. Gereken: en az bir rakip (Rakip listesi) ve senkronize edilmiş en az bir sağlayıcı (Ayarlar → Kaynaklar).
 - **Denenmedi:** gerçek rakip/sağlayıcı listeleriyle. Test sahte listelerle yapıldı; önerilerin örneklerine ve "Eşleşme örnekleri"ne göz at.
+
+## Otomatik yayın (tgwatch 1.14.0, Admin API ile ad ve açıklama yazma)
+
+Yeni servis panele import edilince Azerice ad ve açıklaması kendiliğinden yazılır; müşteri İngilizce ya da yanlış çevrilmiş servis görmez.
+
+**Akış**
+1. Sağlayıcı yeni servis ekler (kanalda duyursa da duyurmasa da: Sağlayıcı API izleme). tgwatch adı çevirir, **açıklamayı hazırlar**, kontrol eder; bota iş mesajı gelir (servis başına "📄 Açıklama hazır · 🤖 5/5" ya da ⚠️ sorun, **📄 Açıklamalar** düğmesi). ✅ Onayla.
+2. Panelde servisleri **normal import edersin** (İngilizce adla; telefondan da olur, eklenti gerekmez).
+3. Cron paneldeki servis listesini tarar (Ayarlar → Yayın → "Panel kaç dakikada bir taransın", varsayılan 3 dk), yeni servisi sağlayıcı + sağlayıcı servis ID'si ile hazırlığa bağlar ve onaylı ad + açıklamayı **Admin API ile yazar, geri okuyup doğrular**. Bota "✅ N servis panele yazıldı" + **↶ Geri al**.
+4. Önceden onaylanmamış ya da duyurusu kaçan servis: **onaya kadar kapatılır**, hazırlanır, bota **toplu onay kartı** gelir: "✅ 41 temiz · ⚠️ 4 şüpheli" → **Hepsini yaz ve aç / Şüphelileri göster / Açıklamalar / Ad düzelt / Kapalı bırak**. Onaylayınca yazılır, doğrulanır, servis açılır. İş henüz onaylanmamışsa import edilen servis kapalı bekler; işi onaylayınca yazılıp açılır.
+
+**Kontrol** (`src/ServiceCheck.php`): kurallar — anlam tersine dönmesi ("No/Non/Not Refill, Refill: No, Refill ❌" → "Qarantili"), servisin gerçek ayarıyla çelişki (adda qarantiya ama refill kapalı; gün sayısı ayardan farklı), uydurma sayı, Türkçe ya da çevrilmeden kalan kelime, açıklamada Min/Maks yok ya da adla çelişki. AI hakemi — DeepSeek aslı ile çeviriyi 1–5 puanlar (anahtar: Açıklama çevirisi ayarları). Sorun ya da 4'ün altında puan = şüpheli.
+
+**Güvenlik**: her yazmadan önce paneldeki eski ad/açıklama saklanır (↶ Geri al); **Deneme** modu panele dokunmaz, ne yapılacağını bota yazar; ayardan tamamen kapatılır; 3 saat bekleyen onay için hatırlatma; gün sonu (23:00) özeti. Onaylar ve düzeltmeler çeviri bankasına öğrenilir. Yazılan açıklama Açıklamalar bölümünde "doğrulandı" olur, eklenti aynı servise ikinci kez öneri göstermez.
+
+**Ayarlar → Yayın**: Otomatik yayın (Kapalı / Deneme / Açık), onaysızları kapat, onay ("hep sor" ya da "temiz olanları onaysız yaz"), açıklamayı da yaz, AI kontrolü, yazılacak dil (boş = panelin varsayılan dili), tarama aralığı. Web panel: **İşler → Otomatik yayın** (liste, düzelt, yaz, kapalı bırak, geri al, şimdi tara).
+
+**Panel API anahtarında gereken izinler**: Get service list, **View provider service data** (sağlayıcı servis ID'si; eşleştirme bununla), **Edit names and descriptions**, **Change service status**. Kategori açma/kapatma API'de yok: yeni kategoriyi panelde açarsın.
 
 ## Sağlayıcı API izleme (yeni servis kanalda duyurulmasa da haber gelir)
 
