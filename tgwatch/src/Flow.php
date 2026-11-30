@@ -482,6 +482,13 @@ final class Flow
         } else {
             $icon = ['publishing' => '⏳', 'approved' => '✅', 'published' => '🌐', 'rejected' => '❌'][$status] ?? '•';
             $foot = $icon . ' ' . (self::LABELS[$status] ?? $status) . ($job['note'] !== '' ? ': ' . $e($job['note']) : '');
+            if ($status === 'approved') { // onaydan sonra ne yapılacak
+                $foot .= "\n➡️ " . match ($this->autoPublish()->mode()) {
+                    'on' => 'Şimdi servisleri panelde import et (çevirmeden, İngilizce adla olur). Otomatik yayın açık: Azerice ad ve açıklama ~3 dk içinde kendiliğinden yazılır, bota haber gelir.',
+                    'dry' => 'Şimdi servisleri panelde import et. Otomatik yayın deneme modunda: panele yazılmaz, ne yazılacağı ~3 dk içinde bota gelir.',
+                    default => 'Şimdi servisleri panelde import et ve import penceresinde eklentinin “Çevir” düğmesine bas (Otomatik yayın kapalı: ad kendiliğinden yazılmaz).',
+                };
+            }
         }
         return [$head . $body . $foot, $kb];
     }

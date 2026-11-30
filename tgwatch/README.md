@@ -331,6 +331,14 @@ Yeni servis panele import edilince Azerice ad ve açıklaması kendiliğinden ya
 
 **Açıklamayı Telegram'dan düzeltme (1.15.0)**: onay kartında **📄 Açıklamalar** → servisin altındaki **✏️ ID** düğmesi (şüpheli listesinde **✏️ Açıklama**). Mevcut metin kopyalanabilir gelir; düzeltip tamamını tek mesaj gönder, yeniden kontrol edilir. Import öncesi iş mesajındaki **📄 Açıklamalar** listesinde de aynı düğme var; düzeltilen metin iş onaylanınca panele yazılır. Vazgeçmek için /iptal.
 
+**Akış düzeltmeleri (1.16.0)**:
+- Onaydan sonra bot mesajı ne yapacağını söyler (otomatik yayın açık / deneme / kapalı).
+- Botta onaylanan ad, iş otomatik yayın açılmadan önce oluştuysa da kullanılır: import edilince sorulmadan yazılır.
+- Otomatik yayın açılınca ilk tarama, adı İngilizce kalmış ama bankada onaylı karşılığı olan servisleri bulup sorar (satıştaki servis kapatılmaz). Web panelde "Adı çevrilmemiş servisleri bul" düğmesi.
+- Eklentide "Çevir"e basılarak import edilen (ad zaten Azerice) servis yeniden çevrilmez; yalnız açıklaması yazılır.
+- Panel sağlayıcıyı takma adla verirse eşleştirme servis ID + adla yapılır; sayfada uyarı çıkar.
+- Cron'da otomatik yayın açıklama motorundan önce çalışır: eklentide aynı servise ikinci açıklama önerisi çıkmaz.
+
 **Tarama (1.15.0)**: Perfect Panel servis numaraları sırayla artar; her 3 dakikada yalnızca bilinen en büyük numaradan sonraki aralık sorulur (1 istek). Bütün liste saatte bir okunur (8000 servis = 8 istek), arada kalan numaralar böyle yakalanır.
 
 **Panel API anahtarında gereken izinler**: Get service list, **View provider service data** (sağlayıcı servis ID'si; eşleştirme bununla), **Edit names and descriptions**, **Change service status**. Kategori açma/kapatma API'de yok: yeni kategoriyi panelde açarsın.

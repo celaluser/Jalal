@@ -3636,6 +3636,71 @@ test('Sakin kanal seyrek okunur: 24 saattir yeni gönderi yoksa 5 dk, aktif kana
     ok(isset($w->runAll()['sakin']), 'ayar kapalı: hep okunur');
 });
 
+test('Önce onaylanıp sonra çevrilmeden import edilen servis: otomatik yayın açılınca ilk taramada bulunur, sorulur, yazılır (açık servis kapatılmaz)', function () {
+    [$db, $tg, $flow, $cfg, $panel] = apEnv();
+    try {
+        // botta onaylandı (otomatik yayın henüz kapalıyken) → bankaya öğrenildi
+        $off = new Flow($db, $tg, ['auto_publish' => 'off'] + $cfg);
+        $jid = $off->createJob('api-1', time(), TgWatch\ApiWatch::text([['service_id' => 71, 'name' => 'Instagram Followers | No Drop | 30 Days Refill', 'category' => 'Instagram Followers', 'rate' => 1.2]]));
+        $off->approve($jid);
+        eq(0, (int)$db->one('SELECT COUNT(*) c FROM ap_prep')['c'], 'kapalıyken hazırlık yok');
+        $az = (new TgWatch\Memory($db))->lookup('service', 'Instagram Followers | No Drop | 30 Days Refill');
+        ok($az !== null, 'onaylanan ad bankada');
+        // eklentide "Çevir"e basılmadan import edildi: ad İngilizce
+        $panel->add(9500, 'Instagram Followers | No Drop | 30 Days Refill', ['provider_service_id' => '71', 'refill' => true]);
+        $panel->add(9501, 'Instagram İzləyici | Hazır', ['provider_service_id' => '999']); // zaten Azerice: dokunulmaz
+        // otomatik yayın şimdi açıldı: ilk tarama
+        $ap = new TgWatch\AutoPublish($db, $tg, $cfg);
+        $r = $ap->run(0, true);
+        $it = $db->one('SELECT * FROM ap_items WHERE sid = 9500');
+        eq(['waiting', 0, $az, 'adı çevrilmemiş kalmıştı'], [$it['state'], (int)$it['held'], $it['name_new'], $it['note']]);
+        eq(null, $db->one('SELECT sid FROM ap_items WHERE sid = 9501'), 'Azerice ad listeye girmez');
+        eq('enabled', $panel->svc[9500]['status'], 'satıştaki servis kapatılmaz');
+        eq(1, $r['cards'], 'onay kartı gitti');
+        $flow->handleUpdate(cb(9601, OWNER, 'ap:ok:' . (int)$it['batch']));
+        eq($az, $panel->nd[9500]['az']['name'], 'onayla → yazıldı');
+        eq(0, $ap->catchUp(), 'tekrar aranınca aynı servis yeniden eklenmez');
+    } finally {
+        TgWatch\PanelAdmin::$fake = null;
+    }
+});
+
+test('Akış düzeltmeleri: onaylı ad (hazırlıksız) sorulmadan yazılır; Azerice adlı import yeniden çevrilmez; sağlayıcı takma adla gelince ID + adla eşleşir; onay mesajı sonraki adımı söyler', function () {
+    [$db, $tg, $flow, $cfg, $panel] = apEnv();
+    try {
+        $ap = new TgWatch\AutoPublish($db, $tg, $cfg);
+        $ap->run(0, true); // ilk tarama
+        // 1) iş otomatik yayın kapalıyken onaylandı (hazırlık yok), servis SONRA import edildi → bankadaki onaylı adla, kartsız yazılır
+        $off = new Flow($db, $tg, ['auto_publish' => 'off'] + $cfg);
+        $jid = $off->createJob('api-1', time(), TgWatch\ApiWatch::text([['service_id' => 72, 'name' => 'TikTok Views | No Refill', 'category' => 'TikTok Views', 'rate' => 0.01]]));
+        $off->approve($jid);
+        $panel->add(9700, 'TikTok Views | No Refill', ['provider_service_id' => '72']);
+        $r = $ap->run(0, true);
+        $it = $db->one('SELECT * FROM ap_items WHERE sid = 9700');
+        eq(['done', null, 0, 'enabled'], [$it['state'], $it['batch'], (int)$it['held'], $panel->svc[9700]['status']], 'onaylı: kapatılmadan, sorulmadan yazıldı ' . json_encode($r));
+        // 2) eklentide "Çevir"e basılarak import edilmiş (ad Azerice): yeniden çevrilmez, bankaya az→az öğrenilmez
+        $panel->add(9701, 'Instagram Bəyəni | Sürətli', ['provider_service_id' => '555']);
+        $ap->run(0, true);
+        $it = $db->one('SELECT * FROM ap_items WHERE sid = 9701');
+        eq('Instagram Bəyəni | Sürətli', $it['name_new']);
+        ok(!str_contains($it['issues'], 'Çevrilmeden'), 'çevrilmeden kalan uyarısı yok: ' . $it['issues']);
+        $db->run("UPDATE ap_items SET state = 'ready' WHERE sid = 9701");
+        $ap->write();
+        eq(null, $db->one("SELECT 1 x FROM tm WHERE kind = 'service' AND en = 'Instagram Bəyəni | Sürətli' AND az = 'Instagram Bəyəni | Sürətli'"), 'az→az öğrenilmedi');
+        // 3) panel sağlayıcıyı takma adla veriyor (tgwatch tanımıyor): onaylı hazırlık servis ID + adla bulunur
+        $jid2 = $flow->createJob('api-1', time() + 3, TgWatch\ApiWatch::text([['service_id' => 73, 'name' => 'Instagram Likes | 30 Days Refill', 'category' => 'Instagram Likes', 'rate' => 0.3]]));
+        $flow->approve($jid2);
+        $panel->add(9702, 'Instagram Likes | 30 Days Refill', ['provider_service_id' => '73', 'provider' => 'Primary provider', 'refill' => true]);
+        $ap->run(0, true);
+        eq(['done', 0], [$db->one('SELECT state FROM ap_items WHERE sid = 9702')['state'], (int)$db->one('SELECT source_id FROM ap_items WHERE sid = 9702')['source_id']], 'takma adlı sağlayıcı yine eşleşti');
+        // 4) onay mesajı ne yapılacağını söyler
+        ok((bool)array_filter(tgTexts($tg), static fn($t) => str_contains($t, 'Şimdi servisleri panelde import et') && str_contains($t, 'Otomatik yayın açık')), 'açıkken yönlendirme');
+        ok((bool)array_filter(tgTexts($tg), static fn($t) => str_contains($t, 'eklentinin “Çevir” düğmesine bas')), 'kapalıyken yönlendirme');
+    } finally {
+        TgWatch\PanelAdmin::$fake = null;
+    }
+});
+
 // temizlik
 $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($tmp, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
 foreach ($it as $f) {

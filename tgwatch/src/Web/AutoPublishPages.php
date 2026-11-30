@@ -22,12 +22,18 @@ trait AutoPublishPages
         } elseif ($mode === 'dry') {
             $h .= '<div class="flash warn">Deneme modu: hiçbir şey panele yazılmıyor, servis kapatılmıyor; ne yapılacağı bota yazılıyor.</div>';
         }
+        $unknownProv = (int)($this->db->one("SELECT COUNT(*) c FROM ap_items WHERE source_id = 0 AND created_at > ?", [time() - 30 * 86400])['c'] ?? 0);
+        if ($unknownProv) {
+            $h .= '<div class="flash warn">Son 30 günde ' . $unknownProv . ' servisin sağlayıcısı tanınmadı: panelin verdiği sağlayıcı adı tgwatch\'taki kaynaklarla eşleşmiyor. Eşleştirme yine servis ID + adla denenir, ama botta önceden verdiğin onay kaçabilir. '
+                . Ui::link('?p=bank', 'Çeviri bankası → Test et', 'quiet sm') . ' “Sağlayıcı tgwatch\'ta” satırına bak; adı ' . Ui::link('?p=sources', 'Kaynaklar', 'quiet sm') . '\'da düzelt.</div>';
+        }
         $h .= '<section class="strip" aria-label="Özet">';
         foreach (['waiting' => 'warn', 'pending_job' => 'warn', 'ready' => 'ok', 'done' => 'ok', 'failed' => 'bad', 'skipped' => 'warn'] as $k => $dot) {
             $h .= '<div><div class="k">' . Ui::dot($counts[$k] ? $dot : 'ok') . Ui::e(AutoPublish::STATES[$k]) . '</div><div class="v"><a href="?p=autopub&amp;s=' . $k . '">' . $counts[$k] . '</a></div></div>';
         }
         $h .= '</section>';
-        $h .= '<div class="row gap-top">' . ($mode !== 'off' ? $this->ui->action('ap_scan', 'Paneli şimdi tara', [], 'primary sm', 'refresh') : '')
+        $h .= '<div class="row gap-top">' . ($mode !== 'off' ? $this->ui->action('ap_scan', 'Paneli şimdi tara', [], 'primary sm', 'refresh')
+                . $this->ui->action('ap_catchup', 'Adı çevrilmemiş servisleri bul', [], 'quiet sm', 'search') : '')
             . ($state !== '' ? Ui::link('?p=autopub', 'Hepsi', 'quiet sm') : '') . '</div>';
         $rows = $state !== ''
             ? $this->db->all('SELECT * FROM ap_items WHERE state = ? ORDER BY sid DESC LIMIT 200', [$state])
@@ -74,7 +80,7 @@ trait AutoPublishPages
 
     private function postAutoPublish(string $p): bool
     {
-        if (!in_array($p, ['ap_scan', 'ap_do', 'ap_edit'], true)) {
+        if (!in_array($p, ['ap_scan', 'ap_do', 'ap_edit', 'ap_catchup'], true)) {
             return false;
         }
         $ap = new AutoPublish($this->db, App::telegram(), $this->config);
@@ -85,6 +91,12 @@ trait AutoPublishPages
                 $r = $ap->run(time() + 25, true);
                 $this->say($r['error'] !== '' ? 'bad' : 'ok', $r['error'] !== '' ? $r['error']
                     : "Tarandı: {$r['new']} yeni servis, {$r['held']} kapatıldı, {$r['cards']} onay kartı, {$r['written']} yazıldı" . ($r['failed'] ? ", {$r['failed']} hata" : '') . '.');
+                break;
+            case 'ap_catchup':
+                @set_time_limit(120);
+                $n = $ap->catchUp();
+                $c = $n ? $ap->run(time() + 25, false) : null; // kart hemen gitsin
+                $this->say('ok', $n ? "$n servis bulundu: adı panelde İngilizce, bankada onaylı Azerice karşılığı var. Bota onay kartı gitti." : 'Adı çevrilmemiş (bankada onaylı karşılığı olan) servis yok.');
                 break;
             case 'ap_edit':
                 $ap->editItem($sid, (string)($_POST['name'] ?? ''), (string)($_POST['desc'] ?? ''));

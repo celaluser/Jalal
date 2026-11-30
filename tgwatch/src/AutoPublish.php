@@ -465,10 +465,12 @@ final class AutoPublish
                 }
             });
         };
-        if ($maxSeen === 0) { // ilk çalışma: mevcutlar yalnızca kaydedilir
+        if ($maxSeen === 0) { // ilk çalışma: mevcutlar kaydedilir; adı İngilizce kalmış olanlar (bankada onaylı karşılığı var) sorulur
             $mark(array_column($list, 'id'));
-            $this->db->log('info', 'bot', 'Otomatik yayın başladı: paneldeki ' . count($list) . ' servis kaydedildi; bundan sonra eklenenler işlenir');
-            return ['new' => 0, 'held' => 0, 'baseline' => true];
+            $c = $this->catchUp($list);
+            $this->db->log('info', 'bot', 'Otomatik yayın başladı: paneldeki ' . count($list) . ' servis kaydedildi; bundan sonra eklenenler işlenir'
+                . ($c ? "; adı çevrilmemiş $c servis onaya sunuldu" : ''));
+            return ['new' => $c, 'held' => 0, 'baseline' => true];
         }
         $new = array_values(array_filter($list, static fn($s) => $full ? !isset($seen[(int)$s['id']]) : (int)$s['id'] > $maxSeen));
         $new = array_slice($new, 0, 300);
@@ -481,8 +483,8 @@ final class AutoPublish
             $psid = $raw === '' ? '' : (ctype_digit($raw) ? (string)(int)$raw : $raw); // "00071" → "71"; harfli ID olduğu gibi
             $flags = ['refill' => $s['refill'], 'refill_days' => $s['refill_days'] ?? null, 'min' => $s['min'], 'max' => $s['max']];
             $p = $psid !== '' ? $this->db->one('SELECT * FROM ap_prep WHERE source_id = ? AND psid = ?', [$src, $psid]) : null;
-            if (!$p && $psid !== '') { // sağlayıcısı bilinmeyen kanaldan gelen hazırlık: aynı servis ID + aynı ad
-                foreach ($this->db->all('SELECT * FROM ap_prep WHERE source_id = 0 AND psid = ?', [$psid]) as $c) {
+            if (!$p && $psid !== '') { // sağlayıcı bir tarafta tanınmıyorsa (kanalın sağlayıcısı seçilmemiş / panelde takma ad): aynı servis ID + aynı ad
+                foreach ($this->db->all('SELECT * FROM ap_prep WHERE psid = ? AND (source_id = 0 OR ? = 0)', [$psid, $src]) as $c) {
                     if (Learner::same((string)$c['name_src'], $s['name'])) {
                         $p = $c;
                         break;
@@ -502,11 +504,17 @@ final class AutoPublish
                 $state = $p['status'] === 'approved' ? ($issues ? 'waiting' : 'ready') : 'pending_job';
                 $row = [(string)$p['name_az'], (string)$p['desc_az'], $issues, $p['ai_score'] !== null ? (int)$p['ai_score'] : null, (string)$p['ai_note'], (int)$p['source_id']];
             } else {
-                $tr = $engine->translate($s['name']);
+                $isAz = (bool)preg_match('/[əƏ]/u', $s['name']); // eklentide "Çevir"e basılarak import edilmiş: ad zaten Azerice
+                $tr = $isAz ? ['text' => $s['name'], 'unknown' => [], 'via' => 'already'] : $engine->translate($s['name']);
                 $p = $this->prepare($src, $key, $s['name'], $tr['text'], $tr['unknown'], null, $tr['via'], $flags);
                 $issues = json_decode((string)$p['issues'], true) ?: [];
-                $state = 'waiting'; // "temiz olanları onaysız yaz" ayarı kart aşamasında (AI puanı gelince) uygulanır
+                // botta senin onayladığın ad (bankada "onaylı/elle" kaydı) ve kontrol temiz → sorulmadan yazılır
+                $approved = !$isAz && $tr['via'] === 'bank' && !$issues && $this->userApproved($engine->strip($s['name']), (string)$tr['text']);
+                $state = $approved ? 'ready' : 'waiting'; // diğerleri kartta ("temiz olanları onaysız yaz" ayarı orada uygulanır)
                 $row = [(string)$p['name_az'], (string)$p['desc_az'], $issues, null, '', $src];
+                if ($approved) {
+                    $this->db->run("UPDATE ap_prep SET status = 'approved' WHERE source_id = ? AND psid = ?", [$src, $key]);
+                }
             }
             $held = in_array($state, ['waiting', 'pending_job'], true) && $this->hold() && $s['status'] === 'enabled';
             $this->db->run('INSERT OR REPLACE INTO ap_items(sid, source_id, psid, category, batch, wbatch, name_src, name_new, desc_new, name_old, desc_old, issues, ai_score, ai_note, state, held, dry_noted, note, created_at, updated_at)
@@ -536,6 +544,50 @@ final class AutoPublish
             $this->db->log('info', 'bot', 'Otomatik yayın: panelde ' . count($new) . ' yeni servis' . ($heldN ? ", $heldN tanesi onaya kadar kapatıldı" : ''));
         }
         return ['new' => count($new), 'held' => $heldN, 'baseline' => false];
+    }
+
+    /** Bu ad çifti botta (ya da elle) onaylanmış mı: bankada "approved"/"manual" kaynaklı tam kayıt. */
+    private function userApproved(string $en, string $az): bool
+    {
+        return (bool)$this->db->one("SELECT 1 x FROM tm WHERE kind = 'service' AND en_norm = ? AND az = ? AND status = 'ok' AND origin IN ('approved','manual')", [Memory::norm($en), $az]);
+    }
+
+    /**
+     * Panelde adı hâlâ kaynak dilde (İngilizce) kalmış, ama çeviri bankasında onaylı Azerice karşılığı olan servisler
+     * (ör. botta onaylandı, sonra eklentide "Çevir"e basmadan import edildi). Onay kartına eklenir; açık servis KAPATILMAZ.
+     * $list verilmezse paneldeki bütün liste okunur. @return int eklenen servis sayısı
+     */
+    public function catchUp(?array $list = null): int
+    {
+        $api = $this->api();
+        $list ??= $api->services();
+        $engine = new Engine($this->db, Dictionary::load($this->db));
+        $mem = $engine->memory();
+        $now = time();
+        $n = 0;
+        foreach ($list as $s) {
+            $sid = (int)$s['id'];
+            if ($n >= 300 || preg_match('/[əƏ]/u', $s['name']) || $this->db->one('SELECT 1 x FROM ap_items WHERE sid = ?', [$sid])) {
+                continue; // en çok 300; Azerice harf varsa zaten çevrilmiş; listede olan tekrar eklenmez
+            }
+            $az = $mem->lookup('service', $engine->strip($s['name']));
+            if ($az === null || Learner::same($az, $s['name'])) {
+                continue;
+            }
+            $src = $s['provider'] !== '' ? (int)($api->sourceIdFor($s['provider']) ?? 0) : 0;
+            $raw = trim((string)$s['provider_service_id']);
+            $key = $raw === '' ? 'sid:' . $sid : (ctype_digit($raw) ? (string)(int)$raw : $raw);
+            $p = $this->prepare($src, $key, $s['name'], $az, [], null, 'bank',
+                ['refill' => $s['refill'], 'refill_days' => $s['refill_days'] ?? null, 'min' => $s['min'], 'max' => $s['max']]);
+            $this->db->run('INSERT OR REPLACE INTO ap_items(sid, source_id, psid, category, batch, wbatch, name_src, name_new, desc_new, name_old, desc_old, issues, ai_score, ai_note, state, held, dry_noted, note, created_at, updated_at)
+                VALUES(?,?,?,?,NULL,NULL,?,?,?,NULL,NULL,?,NULL,?,?,0,0,?,?,?)',
+                [$sid, $src, $key, (string)$s['category_name'], $s['name'], (string)$p['name_az'], (string)$p['desc_az'], (string)$p['issues'], '', 'waiting', 'adı çevrilmemiş kalmıştı', $now, $now]);
+            $n++;
+        }
+        if ($n) {
+            $this->db->log('info', 'bot', "Otomatik yayın: adı çevrilmemiş $n servis bulundu, onaya sunuldu");
+        }
+        return $n;
     }
 
     // ------------------------------------------------------------------ 5) Telegram onayı
@@ -819,7 +871,7 @@ final class AutoPublish
                 $enable[] = $sid;
             }
             // bankaya öğren ve açıklama bölümünü güncelle (eklenti aynı servise ikinci kez açıklama önermesin)
-            $mem->learn('service', (string)$r['name_src'], (string)$r['name_new'], $r['note'] === 'elle düzeltildi' ? 'manual' : 'approved', ['own_service' => $sid, 'provider_source' => (int)$r['source_id'] ?: null, 'provider_service' => ctype_digit((string)$r['psid']) ? (int)$r['psid'] : null]);
+            if (!Learner::same((string)$r['name_src'], (string)$r['name_new'])) $mem->learn('service', (string)$r['name_src'], (string)$r['name_new'], $r['note'] === 'elle düzeltildi' ? 'manual' : 'approved', ['own_service' => $sid, 'provider_source' => (int)$r['source_id'] ?: null, 'provider_service' => ctype_digit((string)$r['psid']) ? (int)$r['psid'] : null]);
             if ($this->withDesc() && trim((string)$r['desc_new']) !== '') {
                 $this->db->run('UPDATE panel_desc SET description = ?, name = ?, at = ? WHERE id = ?', [(string)$r['desc_new'], (string)$r['name_new'], time(), $sid]);
                 $this->db->run("UPDATE desc_props SET text = ?, status = 'verified', updated_at = ? WHERE sid = ? AND status != 'verified'", [(string)$r['desc_new'], time(), $sid]);
