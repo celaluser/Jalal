@@ -908,7 +908,15 @@ final class Flow
             $this->safe(fn() => $this->tg->answerCallback((string)$cb['id'], $reply));
             return;
         }
-        if (preg_match('/^ap:(ok|ok1|undo|sus|desc|ed|no|sk1):\d+$/', (string)($cb['data'] ?? ''), $am)) { // otomatik yayın onay kartı
+        if (preg_match('/^apj:(\d+):(\d+)$/', (string)($cb['data'] ?? ''), $am)) { // import öncesi açıklamayı düzelt
+            $reply = 'Hata oluştu';
+            $this->safe(function () use ($am, &$reply): void {
+                $reply = $this->autoPublish()->startDescEdit(['k' => 'prep', 'job' => (int)$am[1], 'psid' => $am[2]]);
+            });
+            $this->safe(fn() => $this->tg->answerCallback((string)$cb['id'], $reply));
+            return;
+        }
+        if (preg_match('/^ap:(ok|ok1|undo|sus|desc|ed|no|sk1|dd):\d+$/', (string)($cb['data'] ?? ''), $am)) { // otomatik yayın onay kartı
             $slow = in_array($am[1], ['ok', 'ok1', 'undo'], true); // panele yazar: önce yanıtla (Telegram uzun beklemez)
             if ($slow) {
                 $this->safe(fn() => $this->tg->answerCallback((string)$cb['id'], 'İşleniyor…'));
@@ -993,6 +1001,22 @@ final class Flow
         if ($share && $text !== '' && $text[0] !== '/') {
             $this->safe(fn() => (new ImportShare($this->db, $this->tg, $this->config))->applyEdit($share, $text, (int)($msg['message_id'] ?? 0)));
             return;
+        }
+        if ($this->db->get('editing_ap_desc', '') !== '') { // açıklama düzeltme (tek mesaj = yeni açıklama)
+            if ($text === '/iptal') {
+                $this->db->set('editing_ap_desc', '');
+                $this->safe(fn() => $this->tg->sendMessage($chat, 'Açıklama düzeltme iptal edildi.'));
+                return;
+            }
+            if ($text !== '' && $text[0] !== '/') {
+                $this->safe(function () use ($text, $chat): void {
+                    $r = $this->autoPublish()->applyDescEdit($text);
+                    if ($r !== null) {
+                        $this->tg->sendMessage($chat, Telegram::esc($r));
+                    }
+                });
+                return;
+            }
         }
         $apEdit = (int)$this->db->get('editing_ap', '0');
         if ($apEdit && $text === '/iptal') {

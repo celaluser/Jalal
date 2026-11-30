@@ -3234,6 +3234,10 @@ final class FakePanel
         $ok = static fn(array $data) => json_encode(['data' => $data, 'error_message' => '', 'error_code' => 0], JSON_UNESCAPED_UNICODE);
         if (str_ends_with($path, '/services') && $method === 'GET') {
             $list = array_values($this->svc);
+            if (isset($q['ids'])) { // gerçek panel gibi: yalnız istenen ID'ler
+                $want = array_flip(array_map('intval', explode(',', (string)$q['ids'])));
+                $list = array_values(array_filter($list, static fn($x) => isset($want[$x['id']])));
+            }
             foreach ($list as &$x) {
                 $x['name'] = $this->nd[$x['id']]['az']['name'];
             }
@@ -3535,6 +3539,101 @@ test('AI hakemi: DeepSeek puanı kaydedilir; düşük puan şüpheli sayılır v
         TgWatch\Http::$fake = null;
         TgWatch\PanelAdmin::$fake = null;
     }
+});
+
+test('Açıklama Telegram\'dan düzeltilir: import edilmiş servis (kart) ve henüz import edilmemiş (iş); /iptal; düzeltme yeniden kontrol edilir', function () {
+    [$db, $tg, $flow, $cfg, $panel] = apEnv();
+    try {
+        $ap = new TgWatch\AutoPublish($db, $tg, $cfg);
+        $ap->run(0, true);
+        $panel->add(9020, 'TikTok Views | No Refill', ['provider_service_id' => '72']);
+        $ap->run(0, true);
+        $b = (int)$db->one('SELECT batch FROM ap_items WHERE sid = 9020')['batch'];
+        $flow->handleUpdate(cb(9101, OWNER, "ap:desc:$b"));
+        ok(in_array('ap:dd:9020', tgButtons($tg), true), 'açıklama listesinde düzelt düğmesi');
+        $flow->handleUpdate(cb(9102, OWNER, 'ap:dd:9020'));
+        ok((bool)array_filter(tgTexts($tg), static fn($t) => str_contains($t, 'Açıklama düzeltme') && str_contains($t, '<pre>')), 'mevcut metin kopyalanabilir gönderildi');
+        $flow->handleUpdate(msg(9103, OWNER, "🔸 Min: 100\n🔸 Maks: 1M\nBaşlama: Dərhal"));
+        eq("🔸 Min: 100\n🔸 Maks: 1M\nBaşlama: Dərhal", $db->one('SELECT desc_new FROM ap_items WHERE sid = 9020')['desc_new']);
+        eq('', $db->get('editing_ap_desc'), 'düzeltme modu kapandı');
+        ok((bool)array_filter(tgTexts($tg), static fn($t) => str_contains($t, '#9020 açıklaması kaydedildi')), 'onay mesajı');
+        // Min/Maks olmayan açıklama: kontrol uyarır
+        $flow->handleUpdate(cb(9104, OWNER, 'ap:dd:9020'));
+        $flow->handleUpdate(msg(9105, OWNER, 'Sadəcə başlayır'));
+        ok(in_array('Açıklamada Min/Maks satırı yok', json_decode($db->one('SELECT issues FROM ap_items WHERE sid = 9020')['issues'], true), true), 'yeniden kontrol');
+        // /iptal
+        $flow->handleUpdate(cb(9106, OWNER, 'ap:dd:9020'));
+        $flow->handleUpdate(msg(9107, OWNER, '/iptal'));
+        eq(['', 'Sadəcə başlayır'], [$db->get('editing_ap_desc'), $db->one('SELECT desc_new FROM ap_items WHERE sid = 9020')['desc_new']]);
+        // import öncesi (iş): apj
+        $jid = $flow->createJob('api-1', time(), TgWatch\ApiWatch::text([['service_id' => 71, 'name' => 'Instagram Followers | No Drop | 30 Days Refill', 'category' => 'Instagram Followers', 'rate' => 1.2]]));
+        $flow->handleUpdate(cb(9108, OWNER, "apd:$jid"));
+        ok(in_array("apj:$jid:71", tgButtons($tg), true), 'iş açıklamalarında düzelt düğmesi');
+        $flow->handleUpdate(cb(9109, OWNER, "apj:$jid:71"));
+        $flow->handleUpdate(msg(9110, OWNER, "🔸 Min: 10\n🔸 Maks: 5K\n♻️ Qarantiya: 30 gün"));
+        eq("🔸 Min: 10\n🔸 Maks: 5K\n♻️ Qarantiya: 30 gün", $db->one("SELECT desc_az FROM ap_prep WHERE psid = '71'")['desc_az']);
+        $flow->approve($jid);
+        $panel->add(9021, 'Instagram Followers | No Drop | 30 Days Refill', ['provider_service_id' => '71', 'refill' => true]);
+        $ap->run(0, true);
+        eq("🔸 Min: 10\n🔸 Maks: 5K\n♻️ Qarantiya: 30 gün", $panel->nd[9021]['az']['description'], 'düzeltilen açıklama panele yazıldı');
+    } finally {
+        TgWatch\PanelAdmin::$fake = null;
+    }
+});
+
+test('Hızlı tarama: yeni servis tek istekle (bilinen en büyük ID\'den sonraki aralık) bulunur; tam liste saatte bir', function () {
+    [$db, $tg, , $cfg, $panel] = apEnv();
+    try {
+        for ($i = 1; $i <= 50; $i++) {
+            $panel->add(8000 + $i, "Eski $i");
+        }
+        $ap = new TgWatch\AutoPublish($db, $tg, $cfg);
+        $ap->run(0, true); // ilk: tam liste, kayıt
+        $panel->add(9030, 'TikTok Views | No Refill', ['provider_service_id' => '72']);
+        $panel->calls = [];
+        $db->set('ap_scan_at', '0');
+        $r = $ap->run(0, false); // zamanı gelen hızlı tarama
+        eq(1, $r['new'], json_encode($r));
+        $gets = array_values(array_filter($panel->calls, static fn($c) => $c[0] === 'GET' && str_ends_with($c[1], '/services')));
+        eq(1, count($gets), 'tek istek');
+        // tam tarama saatte bir: süre dolunca bütün liste yeniden okunur (ID aralığı dışındakiler de yakalanır)
+        $panel->add(100, 'Instagram Likes | 30 Days Refill', ['provider_service_id' => '73', 'refill' => true]); // küçük ID: hızlı taramada görünmez
+        $db->set('ap_scan_at', '0');
+        $ap->run(0, false);
+        eq(null, $db->one('SELECT sid FROM ap_items WHERE sid = 100'), 'hızlı tarama küçük ID\'yi görmez');
+        $db->set('ap_scan_at', '0');
+        $db->set('ap_full_at', (string)(time() - 3700));
+        $ap->run(0, false);
+        ok($db->one('SELECT sid FROM ap_items WHERE sid = 100') !== null, 'saatlik tam tarama yakaladı');
+    } finally {
+        TgWatch\PanelAdmin::$fake = null;
+    }
+});
+test('Sakin kanal seyrek okunur: 24 saattir yeni gönderi yoksa 5 dk, aktif kanal her turda; ayar kapalıysa hep okunur', function () {
+    [$db, $tg, $flow] = env();
+    $reader = new FakeReader();
+    $w = new Watcher($db, $flow, $reader);
+    $w->addChannel('aktif');
+    $w->addChannel('sakin');
+    foreach (['aktif', 'sakin'] as $u) {
+        $reader->pages[$u] = ['ok' => true, 'error' => '', 'title' => $u, 'posts' => [['id' => 10, 'text' => 'merhaba', 'date' => '']]];
+    }
+    $w->runAll();
+    $db->run("UPDATE channels SET last_new_at = ?, created_at = ? WHERE username = 'sakin'", [time() - 2 * 86400, time() - 3 * 86400]);
+    $db->run("UPDATE channels SET last_new_at = ? WHERE username = 'aktif'", [time() - 60]);
+    $r = $w->runAll();
+    eq(['aktif'], array_keys($r), 'sakin kanal 5 dk dolmadan okunmaz');
+    $db->run("UPDATE channels SET last_checked_at = ? WHERE username = 'sakin'", [time() - 310]);
+    eq(['aktif', 'sakin'], array_values(array_intersect(['aktif', 'sakin'], array_keys($w->runAll()))), '5 dk dolunca okunur');
+    // yeni gönderi gelince aktif sayılır
+    $reader->pages['sakin']['posts'][] = ['id' => 11, 'text' => 'yeni', 'date' => ''];
+    $db->run("UPDATE channels SET last_checked_at = ? WHERE username = 'sakin'", [time() - 310]);
+    $w->runAll();
+    ok(time() - (int)$db->one("SELECT last_new_at FROM channels WHERE username = 'sakin'")['last_new_at'] < 5, 'yeni gönderi zamanı kaydedildi');
+    ok(isset($w->runAll()['sakin']), 'artık her turda okunur');
+    App::setConfig(['channel_quiet' => 'off'] + App::config());
+    $db->run("UPDATE channels SET last_new_at = ? WHERE username = 'sakin'", [time() - 2 * 86400]);
+    ok(isset($w->runAll()['sakin']), 'ayar kapalı: hep okunur');
 });
 
 // temizlik

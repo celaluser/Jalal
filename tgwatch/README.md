@@ -329,7 +329,17 @@ Yeni servis panele import edilince Azerice ad ve açıklaması kendiliğinden ya
 
 **Ayarlar → Yayın**: Otomatik yayın (Kapalı / Deneme / Açık), onaysızları kapat, onay ("hep sor" ya da "temiz olanları onaysız yaz"), açıklamayı da yaz, AI kontrolü, yazılacak dil (boş = panelin varsayılan dili), tarama aralığı. Web panel: **İşler → Otomatik yayın** (liste, düzelt, yaz, kapalı bırak, geri al, şimdi tara).
 
+**Açıklamayı Telegram'dan düzeltme (1.15.0)**: onay kartında **📄 Açıklamalar** → servisin altındaki **✏️ ID** düğmesi (şüpheli listesinde **✏️ Açıklama**). Mevcut metin kopyalanabilir gelir; düzeltip tamamını tek mesaj gönder, yeniden kontrol edilir. Import öncesi iş mesajındaki **📄 Açıklamalar** listesinde de aynı düğme var; düzeltilen metin iş onaylanınca panele yazılır. Vazgeçmek için /iptal.
+
+**Tarama (1.15.0)**: Perfect Panel servis numaraları sırayla artar; her 3 dakikada yalnızca bilinen en büyük numaradan sonraki aralık sorulur (1 istek). Bütün liste saatte bir okunur (8000 servis = 8 istek), arada kalan numaralar böyle yakalanır.
+
 **Panel API anahtarında gereken izinler**: Get service list, **View provider service data** (sağlayıcı servis ID'si; eşleştirme bununla), **Edit names and descriptions**, **Change service status**. Kategori açma/kapatma API'de yok: yeni kategoriyi panelde açarsın.
+
+## Hız (1.15.0)
+
+- **Sakin kanallar seyrek okunur** (Ayarlar → Kanal okuma): kanallar arasında Telegram için 0,7 sn beklenir; çok kanalda dakikalık cron'un çoğu buna gidiyordu. 3 saattir yeni gönderi gelmeyen kanal 2 dakikada bir, 24 saattir gelmeyen 5 dakikada bir okunur; yeni gönderi gelen kanal yine her dakika. Hatalı kanal her turda denenir.
+- **Otomatik yayın taraması** 3 dakikada 1 istek (önceden 8000 serviste 8–9 istek, ~2 sn); tam liste saatte bir. Aynı cron turunda açıklama motoru aynı listeyi yeniden çekmez.
+- Ölçüm (40.000 kayıtlı banka, 48.000 sağlayıcı servisi, 3.000 iş, 150.000 log): web sayfaları 30–110 ms, eklentinin 30 adlık çevirisi ~3 ms, veritabanı açılışı ~0,4 ms.
 
 ## Sağlayıcı API izleme (yeni servis kanalda duyurulmasa da haber gelir)
 

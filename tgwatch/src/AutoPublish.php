@@ -238,25 +238,116 @@ final class AutoPublish
             return 'İş bulunamadı';
         }
         $src = $this->jobSource($job);
-        $msg = '';
-        $n = 0;
+        $blocks = [];
         foreach ($job['items'] as $it) {
             $p = $this->db->one('SELECT * FROM ap_prep WHERE source_id = ? AND psid = ?', [$src, (string)(int)$it['id']]);
             if (!$p || $p['desc_az'] === '') {
                 continue;
             }
-            $block = '<b>' . (int)$it['id'] . '</b> · ' . Telegram::esc((string)$p['name_az']) . "\n<blockquote>" . Telegram::esc(mb_strimwidth((string)$p['desc_az'], 0, 900, '…')) . "</blockquote>\n";
-            if (mb_strlen($msg . $block) > 3800) {
-                $this->say($msg);
-                $msg = '';
+            $blocks[] = ['<b>' . (int)$it['id'] . '</b> · ' . Telegram::esc((string)$p['name_az']) . "\n<blockquote>" . Telegram::esc(mb_strimwidth((string)$p['desc_az'], 0, 900, '…')) . "</blockquote>\n",
+                '✏️ ' . (int)$it['id'], 'apj:' . $jobId . ':' . (int)$it['id']];
+        }
+        $this->sayBlocks("📄 <b>İş #$jobId açıklamaları</b>\n\n", $blocks);
+        return $blocks ? count($blocks) . ' açıklama gönderildi' : 'Bu işte hazır açıklama yok';
+    }
+
+    /**
+     * Açıklama blokları: 3800 karakterlik mesajlara bölünür; her mesajın altında o mesajdaki servisler için "✏️ düzelt" düğmeleri.
+     * @param list<array{0:string,1:string,2:string}> $blocks [metin, düğme yazısı, callback]
+     */
+    private function sayBlocks(string $head, array $blocks): void
+    {
+        $msg = $head;
+        $kb = [];
+        $flush = function () use (&$msg, &$kb, $head): void {
+            if ($msg !== $head) {
+                $this->say($msg . ($kb ? 'Düzeltmek için düğmeye bas.' : ''), $kb ? array_chunk($kb, 3) : null);
             }
-            $msg .= $block;
-            $n++;
+            $msg = $head;
+            $kb = [];
+        };
+        foreach ($blocks as [$text, $label, $cb]) {
+            if (mb_strlen($msg . $text) > 3700 || count($kb) >= 24) {
+                $flush();
+            }
+            $msg .= $text;
+            if ($cb !== '') {
+                $kb[] = ['text' => $label, 'callback_data' => $cb];
+            }
         }
-        if ($msg !== '') {
-            $this->say("📄 <b>İş #$jobId açıklamaları</b>\n\n" . $msg);
+        $flush();
+    }
+
+    /**
+     * Açıklamayı Telegram'dan düzelt: mevcut metin kopyalanabilir biçimde gönderilir, sıradaki mesaj yeni açıklama olur.
+     * @param array{k:string,sid?:int,job?:int,psid?:string} $t item = panele import edilmiş servis, prep = henüz import edilmemiş (iş)
+     */
+    public function startDescEdit(array $t): string
+    {
+        if ($t['k'] === 'item') {
+            $r = $this->db->one('SELECT * FROM ap_items WHERE sid = ?', [(int)$t['sid']]);
+            if (!$r || !in_array($r['state'], ['waiting', 'skipped', 'failed', 'ready', 'pending_job'], true)) {
+                return 'Bu servis artık düzeltilemez (yazıldıysa web panelden geri al)';
+            }
+            [$title, $cur] = ['#' . (int)$r['sid'] . ' · ' . $r['name_new'], (string)$r['desc_new']];
+        } else {
+            $job = $this->db->job((int)$t['job']);
+            $p = $job ? $this->db->one('SELECT * FROM ap_prep WHERE source_id = ? AND psid = ?', [$this->jobSource($job), (string)$t['psid']]) : null;
+            if (!$p) {
+                return 'Hazırlık bulunamadı';
+            }
+            [$title, $cur] = [(string)$t['psid'] . ' · ' . $p['name_az'], (string)$p['desc_az']];
         }
-        return $n ? "$n açıklama gönderildi" : 'Bu işte hazır açıklama yok';
+        $this->db->setJson('editing_ap_desc', $t + ['at' => time()]);
+        $this->say("✏️ <b>Açıklama düzeltme</b> — " . Telegram::esc($title) . "\nAşağıdaki metne dokun (kopyalanır), düzelt ve <b>tamamını</b> tek mesaj olarak gönder. Vazgeçmek için /iptal\n\n<pre>" . Telegram::esc($cur) . '</pre>');
+        return 'Yeni açıklamayı gönder';
+    }
+
+    /** Düzeltme modundaysa mesajı yeni açıklama olarak uygular. @return string|null cevap (düzeltme modunda değilse null) */
+    public function applyDescEdit(string $text): ?string
+    {
+        $t = $this->db->getJson('editing_ap_desc');
+        if (!is_array($t) || empty($t['k'])) {
+            return null;
+        }
+        $this->db->set('editing_ap_desc', '');
+        if (time() - (int)($t['at'] ?? 0) > 3600) {
+            return 'Düzeltme süresi doldu (1 saat); düğmeye yeniden bas.';
+        }
+        $text = trim(str_replace(["\r\n", "\r"], "\n", $text));
+        if ($text === '' || mb_strlen($text) > 3000) {
+            return 'Açıklama boş ya da 3000 karakterden uzun; kaydedilmedi.';
+        }
+        if ($t['k'] === 'item') {
+            $sid = (int)$t['sid'];
+            $this->editItem($sid, null, $text);
+            $r = $this->db->one('SELECT * FROM ap_items WHERE sid = ?', [$sid]);
+            if ($r && $r['batch']) {
+                $this->sendCard((int)$r['batch']);
+            }
+            $issues = json_decode((string)($r['issues'] ?? '[]'), true) ?: [];
+            return "✅ #$sid açıklaması kaydedildi." . ($issues ? "\n⚠️ " . implode("\n⚠️ ", $issues) : ' Kontrol temiz.');
+        }
+        $job = $this->db->job((int)$t['job']);
+        if (!$job) {
+            return 'İş bulunamadı';
+        }
+        $src = $this->jobSource($job);
+        $p = $this->db->one('SELECT * FROM ap_prep WHERE source_id = ? AND psid = ?', [$src, (string)$t['psid']]);
+        if (!$p) {
+            return 'Hazırlık bulunamadı';
+        }
+        $issues = array_merge(ServiceCheck::name((string)$p['name_src'], (string)$p['name_az']), ServiceCheck::description($text, (string)$p['name_az']));
+        $this->db->run("UPDATE ap_prep SET desc_az = ?, issues = ?, ai_score = NULL, ai_note = '', ai_state = 'off', updated_at = ? WHERE source_id = ? AND psid = ?",
+            [$text, json_encode(array_values(array_unique($issues)), JSON_UNESCAPED_UNICODE), time(), $src, (string)$t['psid']]);
+        $this->db->run("UPDATE ap_items SET desc_new = ?, updated_at = ? WHERE source_id = ? AND psid = ? AND state IN ('pending_job','waiting','ready')", [$text, time(), $src, (string)$t['psid']]);
+        if (in_array($job['status'], ['awaiting', 'editing'], true)) {
+            try {
+                App::flow()->sendPreview((int)$job['id']);
+            } catch (\Throwable) {
+            }
+        }
+        return '✅ ' . $t['psid'] . ' açıklaması kaydedildi (iş onaylanınca bu metin yazılır).' . ($issues ? "\n⚠️ " . implode("\n⚠️ ", $issues) : '');
     }
 
     // ------------------------------------------------------------------ cron
@@ -280,7 +371,9 @@ final class AutoPublish
             $rep['ai'] = $this->aiPending($deadline);
             if ($force || time() - (int)$this->db->get('ap_scan_at', '0') >= $this->minutes() * 60 - 10) {
                 $this->db->set('ap_scan_at', (string)time());
-                $s = $this->scan();
+                // Hızlı tarama: yalnız bilinen en büyük ID'den sonrakiler (1 istek). Tam liste saatte bir (ID boşlukları, eski numaralar).
+                $full = $force || time() - (int)$this->db->get('ap_full_at', '0') >= 3600;
+                $s = $this->scan($full);
                 $rep['scanned'] = true;
                 $rep['new'] = $s['new'];
                 $rep['held'] = $s['held'];
@@ -341,13 +434,28 @@ final class AutoPublish
     /**
      * Paneldeki servis listesi: daha önce görülmemiş servisler hazırlığa bağlanır.
      * İlk çalışmada mevcut servisler sessizce "görüldü" sayılır.
+     * $full=false: Perfect Panel servis numaraları sırayla artar; yeni import edilenler bilinen en büyük numaradan sonra gelir:
+     * yalnızca o aralık (200'erli, en çok 1000) tek istekle sorulur. Tam liste (8000 servis = 8 istek) saatte bir.
      * @return array{new:int,held:int,baseline:bool}
      */
-    public function scan(): array
+    public function scan(bool $full = true): array
     {
         $api = $this->api();
-        $list = $api->services();
-        $seen = array_flip(array_map('intval', array_column($this->db->all('SELECT id FROM ap_seen'), 'id')));
+        $maxSeen = (int)($this->db->one('SELECT MAX(id) m FROM ap_seen')['m'] ?? 0);
+        if (!$full && $maxSeen > 0) {
+            $list = [];
+            for ($from = $maxSeen + 1, $round = 0; $round < 5; $round++, $from += 200) {
+                $got = $api->byIds(range($from, $from + 199));
+                array_push($list, ...array_values($got));
+                if (!$got || max(array_keys($got)) < $from + 150) {
+                    break; // aralığın sonuna yaklaşmadıysa daha fazlası yok
+                }
+            }
+        } else {
+            $list = $api->services();
+            $this->db->set('ap_full_at', (string)time());
+        }
+        $seen = $full || !$maxSeen ? array_flip(array_map('intval', array_column($this->db->all('SELECT id FROM ap_seen'), 'id'))) : [];
         $now = time();
         $mark = function (array $ids) use ($now): void {
             $this->db->tx(function () use ($ids, $now): void {
@@ -357,12 +465,12 @@ final class AutoPublish
                 }
             });
         };
-        if (!$seen) {
+        if ($maxSeen === 0) { // ilk çalışma: mevcutlar yalnızca kaydedilir
             $mark(array_column($list, 'id'));
             $this->db->log('info', 'bot', 'Otomatik yayın başladı: paneldeki ' . count($list) . ' servis kaydedildi; bundan sonra eklenenler işlenir');
             return ['new' => 0, 'held' => 0, 'baseline' => true];
         }
-        $new = array_values(array_filter($list, static fn($s) => !isset($seen[(int)$s['id']])));
+        $new = array_values(array_filter($list, static fn($s) => $full ? !isset($seen[(int)$s['id']]) : (int)$s['id'] > $maxSeen));
         $new = array_slice($new, 0, 300);
         $engine = new Engine($this->db, Dictionary::load($this->db));
         $hold = [];
@@ -531,7 +639,7 @@ final class AutoPublish
     /** Telegram düğmeleri: ap:ok|sus|desc|ed|no|undo:<toplu> · ap:ok1|sk1:<servis>. */
     public function callback(string $data): string
     {
-        if (!preg_match('/^ap:(ok|sus|desc|ed|no|undo|ok1|sk1):(\d+)$/', $data, $m)) {
+        if (!preg_match('/^ap:(ok|sus|desc|ed|no|undo|ok1|sk1|dd):(\d+)$/', $data, $m)) {
             return '';
         }
         $id = (int)$m[2];
@@ -549,26 +657,23 @@ final class AutoPublish
                         . ($issues ? '⚠️ ' . Telegram::esc(implode("\n⚠️ ", $issues)) . "\n" : '')
                         . ($r['ai_score'] !== null ? '🤖 ' . (int)$r['ai_score'] . '/5 ' . Telegram::esc((string)$r['ai_note']) . "\n" : '')
                         . ($r['desc_new'] !== '' ? '<blockquote>' . Telegram::esc(mb_strimwidth((string)$r['desc_new'], 0, 700, '…')) . '</blockquote>' : ''),
-                        [[['text' => '✅ Yaz', 'callback_data' => 'ap:ok1:' . (int)$r['sid']], ['text' => '🔒 Kapalı bırak', 'callback_data' => 'ap:sk1:' . (int)$r['sid']]]]);
+                        [[['text' => '✅ Yaz', 'callback_data' => 'ap:ok1:' . (int)$r['sid']], ['text' => '✏️ Açıklama', 'callback_data' => 'ap:dd:' . (int)$r['sid']], ['text' => '🔒 Kapalı bırak', 'callback_data' => 'ap:sk1:' . (int)$r['sid']]]]);
                 }
                 return count($rows) . ' şüpheli servis gönderildi';
             case 'desc':
-                $msg = '';
+                $blocks = [];
                 foreach ($this->db->all("SELECT * FROM ap_items WHERE batch = ? AND desc_new != '' ORDER BY sid", [$id]) as $r) {
-                    $block = '<b>' . (int)$r['sid'] . '</b> · ' . Telegram::esc((string)$r['name_new']) . "\n<blockquote>" . Telegram::esc(mb_strimwidth((string)$r['desc_new'], 0, 900, '…')) . "</blockquote>\n";
-                    if (mb_strlen($msg . $block) > 3800) {
-                        $this->say($msg);
-                        $msg = '';
-                    }
-                    $msg .= $block;
+                    $editable = in_array($r['state'], ['waiting', 'skipped', 'failed'], true);
+                    $blocks[] = ['<b>' . (int)$r['sid'] . '</b> · ' . Telegram::esc((string)$r['name_new']) . "\n<blockquote>" . Telegram::esc(mb_strimwidth((string)$r['desc_new'], 0, 900, '…')) . "</blockquote>\n",
+                        '✏️ ' . (int)$r['sid'], $editable ? 'ap:dd:' . (int)$r['sid'] : ''];
                 }
-                if ($msg !== '') {
-                    $this->say($msg);
-                }
-                return $msg !== '' ? 'Açıklamalar gönderildi' : 'Açıklama yok';
+                $this->sayBlocks('📄 <b>Açıklamalar</b>' . "\n\n", $blocks);
+                return $blocks ? 'Açıklamalar gönderildi' : 'Açıklama yok';
+            case 'dd':
+                return $this->startDescEdit(['k' => 'item', 'sid' => $id]);
             case 'ed':
                 $this->db->set('editing_ap', (string)$id);
-                $this->say("✏️ <b>Ad düzeltme</b>\nHer satıra bir servis: <code>servis ID | yeni ad</code>\nÖrnek: <code>9001 | Instagram İzləyici | 30 Gün Qarantili</code>\nAçıklamayı web panelden (Otomatik yayın) düzelt. Vazgeçmek için /iptal");
+                $this->say("✏️ <b>Ad düzeltme</b>\nHer satıra bir servis: <code>servis ID | yeni ad</code>\nÖrnek: <code>9001 | Instagram İzləyici | 30 Gün Qarantili</code>\nAçıklama için kartta “📄 Açıklamalar” → ✏️ düğmesi. Vazgeçmek için /iptal");
                 return 'Düzeltmeleri yaz';
             case 'no':
                 $n = $this->db->run("UPDATE ap_items SET state = 'skipped', updated_at = ? WHERE batch = ? AND state = 'waiting'", [time(), $id]);

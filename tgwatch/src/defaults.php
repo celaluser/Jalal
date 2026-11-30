@@ -76,6 +76,7 @@ return [
     'balance_low' => '',      // düşük bakiye eşiği: "USD=5, TRY=200"
     'rival_minutes' => 360,   // rakip fiyatları kaç dakikada bir çekilsin
     'rival_alert_pct' => 10,  // rakip bu kadar % ucuzsa bota haber ver
+    'channel_quiet' => 'on', // sakin kanallar seyrek okunur (3 saat: 2 dk, 24 saat: 5 dk)
     'auto_publish' => 'off', // otomatik yayın: off | dry (deneme) | on
     'auto_publish_hold' => 'on',
     'auto_publish_trust' => 'ask',

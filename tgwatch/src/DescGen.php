@@ -658,7 +658,7 @@ final class DescGen
         if (!$api->configured() || !(int)($this->db->one('SELECT COUNT(*) c FROM panel_desc')['c'] ?? 0)) {
             return $none;
         }
-        $list = $api->services();
+        $list = $api->services(20000, [], true); // aynı cron turunda otomatik yayın çektiyse yeniden çekilmez
         $known = array_flip(array_map('intval', array_column($this->db->all('SELECT id FROM panel_desc'), 'id')));
         $new = array_values(array_filter($list, static fn($s) => !isset($known[(int)$s['id']])));
         if (!$new) {

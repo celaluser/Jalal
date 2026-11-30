@@ -147,8 +147,26 @@ final class PanelServices
         return ['list' => $out, 'raw' => is_array($list) ? count($list) : 0];
     }
 
-    /** Bütün servisler (1000'erli sayfalar, saniyede 5 istek sınırına uyarak). @return list<array> */
-    public function services(int $max = 20000, array $filter = []): array
+
+    /**
+     * Bütün servisler (1000'erli sayfalar, saniyede 5 istek sınırına uyarak). Her zaman taze çekilir ve saklanır;
+     * $cached=true: aynı süreçte son 60 sn içinde çekilmiş liste varsa o kullanılır (ör. aynı cron turunda otomatik yayından sonra açıklama motoru).
+     * @return list<array>
+     */
+    public function services(int $max = 20000, array $filter = [], bool $cached = false): array
+    {
+        $mk = 'panel_services|' . $this->url() . '|' . json_encode($filter) . '|' . $max;
+        $m = $this->db->memo[$mk] ?? null; // bu veritabanı bağlantısı (süreç) boyunca
+        if ($cached && $m && $m['at'] > time() - 60) {
+            return $m['list'];
+        }
+        $all = $this->fetchAll($max, $filter);
+        $this->db->memo = [$mk => ['at' => time(), 'list' => $all]]; // yalnız son liste tutulur (bellek)
+        return $all;
+    }
+
+    /** @return list<array> */
+    private function fetchAll(int $max, array $filter): array
     {
         $all = [];
         for ($offset = 0; $offset < $max; $offset += 1000) {
@@ -206,6 +224,7 @@ final class PanelServices
         if ($done) {
             $in = implode(',', array_fill(0, count($done), '?'));
             $this->db->run("UPDATE panel_services SET status = ? WHERE id IN ($in)", array_merge([$status], $done));
+            $this->db->memo = []; // durum değişti: önbellekteki liste eskidi
         }
         $this->db->log('info', 'bot', 'Panelde ' . count($done) . ' servis ' . ($status === 'enabled' ? 'açıldı' : 'kapatıldı') . ($skipped ? ', ' . count($skipped) . ' atlandı' : '') . ': ' . implode(',', array_slice($done, 0, 30)));
         return ['ids' => $done, 'skipped' => $skipped];

@@ -83,8 +83,9 @@ final class Watcher
             // İlk okumada geçmişi işleme: sadece başlangıç noktasını kaydet.
             $newLast = $last === null ? $maxId : max($last, $maxId);
             $this->db->run(
-                "UPDATE channels SET last_post_id = ?, last_checked_at = ?, last_ok_at = ?, last_error = NULL, title = CASE WHEN title = '' THEN ? ELSE title END WHERE id = ?",
-                [$newLast, time(), time(), $res['title'], $ch['id']]
+                "UPDATE channels SET last_post_id = ?, last_checked_at = ?, last_ok_at = ?, last_error = NULL, title = CASE WHEN title = '' THEN ? ELSE title END,
+                 last_new_at = CASE WHEN ? > 0 THEN ? ELSE last_new_at END WHERE id = ?",
+                [$newLast, time(), time(), $res['title'], $report['new'], time(), $ch['id']]
             );
             if ($last === null && $backfill === 0) {
                 $this->db->log('info', 'channel', "@$u ilk kez okundu, başlangıç gönderisi $newLast (eski gönderiler işlenmedi)");
@@ -161,10 +162,26 @@ final class Watcher
     }
 
     /** @return list<array> kanal başına rapor */
+    /**
+     * Sakin kanal dinleniyor mu: 24 saattir yeni gönderi yoksa 5 dakikada bir, 3 saattir yoksa 2 dakikada bir okunur
+     * (her kanal arası 0,7 sn beklendiği için dakikalık cron'un süresi diğer işlere kalır). Hatalı kanal her turda denenir.
+     */
+    private function resting(array $ch): bool
+    {
+        if ($ch['last_error'] !== null || !$ch['last_checked_at'] || $ch['last_post_id'] === null) {
+            return false;
+        }
+        $quietFor = time() - (int)($ch['last_new_at'] ?: $ch['created_at']);
+        $every = $quietFor > 86400 ? 300 : ($quietFor > 3 * 3600 ? 120 : 0);
+        return $every > 0 && time() - (int)$ch['last_checked_at'] < $every - 10;
+    }
+
     public function runAll(int $backfill = 0, bool $dry = false, ?string $only = null, int $deadline = 0): array
     {
         $out = [];
         $rows = $this->db->all('SELECT * FROM channels WHERE enabled = 1 ORDER BY COALESCE(last_checked_at, 0) ASC');
+        $quiet = $only === null && $backfill === 0 && !$dry && (App::config()['channel_quiet'] ?? 'on') !== 'off';
+        $rows = array_values(array_filter($rows, fn($ch) => !$quiet || !$this->resting($ch)));
         foreach ($rows as $i => $ch) {
             if ($only !== null && strcasecmp($only, $ch['username']) !== 0) {
                 continue;

@@ -7,6 +7,8 @@ use PDO;
 
 final class Db
 {
+    /** Süreç içi geçici önbellek (ör. panel servis listesi); kalıcı değildir. */
+    public array $memo = [];
     public PDO $pdo;
 
     public function __construct(string $path)
@@ -193,6 +195,9 @@ SQL);
         }
         if (!in_array('source_id', $chCols, true)) {
             $this->pdo->exec('ALTER TABLE channels ADD COLUMN source_id INTEGER');
+        }
+        if (!in_array('last_new_at', $chCols, true)) {
+            $this->pdo->exec('ALTER TABLE channels ADD COLUMN last_new_at INTEGER'); // son yeni gönderi (sakin kanallar seyrek okunur)
         }
         if (!in_array('ai_state', $cols, true)) {
             $this->pdo->exec("ALTER TABLE jobs ADD COLUMN ai_state TEXT NOT NULL DEFAULT ''");

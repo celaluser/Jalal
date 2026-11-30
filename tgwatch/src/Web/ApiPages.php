@@ -32,6 +32,12 @@ trait ApiPages
             . '<dt>Yöntem</dt><dd><code>POST</code>, JSON gövde, anahtar <code>X-Tgwatch-Key</code> başlığında</dd>'
             . '<dt>Eklenti sürümü</dt><dd>' . ($st['ext'] !== '' ? 'Bağlanan: <b>' . Ui::e($st['ext']) . '</b>' : 'Bağlanan: —') . ' · Sunucudaki: <b>' . Ui::e($serverExt ?: '—') . '</b>'
             . ($st['ext'] !== '' && $serverExt !== '' && version_compare($serverExt, $st['ext'], '>') ? ' <span class="lvl-warn">· eklentide “Güncelleme” var</span>' : '') . '</dd></dl>'
+            . ($st['ext'] !== '' && version_compare($st['ext'], '1.33.0', '<') && version_compare($serverExt ?: '0', $st['ext'], '>')
+                ? '<div class="flash warn"><b>Eklentin eski (' . Ui::e($st['ext']) . ').</b> Bu sürümün güncelleme ekranı, daha önce seçilen eklenti klasörü taşındıysa ya da silindiyse “…”da takılır ve “Klasörü seç” tepki vermez. Yeniden kurmadan çözmek için:'
+                    . '<ol><li>Eklenti simgesi → Güncelle (güncelleme ekranı açılır).</li><li>Ekranda sağ tık → <b>İncele</b> → üstte <b>Application</b> (Uygulama) sekmesi → solda <b>IndexedDB</b> → <b>tgw-update</b> → <b>Delete database</b>.</li>'
+                    . '<li>Sayfayı yenile (F5): sürüm görünür. “Klasörü seç” → <code>chrome://extensions</code>\'ta tgwatch → Ayrıntılar → “Kaynak” satırındaki klasör → “tgwatch\'tan al ve kur”.</li></ol>'
+                    . 'Ya da: tgwatch\'ı kaldır → yukarıdaki zip\'i aç → “Paketlenmemiş öğe yükle” (ayarları yeniden girmen gerekir). 1.33.0 ve sonrası bu durumu kendisi çözer.</div>'
+                : '')
             . '<ol class="muted"><li>Eklenti simgesi → Ayarlar (bağlantı ayarları): panel adresi, yukarıdaki <b>API adresi</b> ve <b>anahtar</b> → Kaydet ve dene.</li>'
             . '<li>Mini panelin üstünde “Bağlı · ' . Ui::e(\TgWatch\VERSION) . '” görünmeli; buradaki “son istek” de güncellenir.</li></ol>'
             . '<div class="row">' . $this->ui->action('api_key_new', $key === '' ? 'Anahtar üret' : 'Yeni anahtar üret', [], $key === '' ? 'primary' : 'quiet', 'refresh', $key === '' ? null : 'Eski anahtar hemen geçersiz olur; eklentinin ayarlarına yenisini girmen gerekir. Devam edilsin mi?')
