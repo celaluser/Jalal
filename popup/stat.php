@@ -1,5 +1,5 @@
 <?php
-// IGFP-BUILD:11
+// IGFP-BUILD:12
 /**
  * Gösterim / tıklama / kapanma sayacı.
  *

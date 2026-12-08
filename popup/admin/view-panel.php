@@ -1,5 +1,5 @@
 <?php
-// IGFP-BUILD:11
+// IGFP-BUILD:12
 if (!defined('IGFP_ADMIN')) { http_response_code(403); exit('Forbidden'); }
 $c   = $cfg;
 $cl  = $cfg['client'];
@@ -76,6 +76,33 @@ function f_stil_rows(bool $interactive = true): void {
           </div>
 <?php }
 
+/** Etiketler: qış modu seçimi, kart etiketi, köşe lenti, başlık nişanı, "Sifariş et" düyməsi */
+function f_labels_rows(): void { ?>
+    <div class="row"><div class="lbl">Qış modu<small>Bu popup üçün qlobal qış ayarını izlə, zorla aç ya da bağla</small></div>
+      <select name="lab_winter"><option value="">Qlobal ayarı izlə</option><option value="on">Bu popup-da açıq</option><option value="off">Bu popup-da bağlı</option></select></div>
+    <div class="grp">Servis kartı etiketi</div>
+    <div class="row"><div class="lbl">Etiket<small>Servis kartının üstündə kiçik yazı (ƏN SƏRFƏLİ, YENİ…)</small></div>
+      <select name="lab_tag_mode" data-labsel="tag"><option value="inherit">Qış modunun ayarı</option><option value="none">Yoxdur</option><option value="cheapest">Ən ucuz servisə</option><option value="first">İlk servisə</option><option value="all">Hamısına</option><option value="ids">Seçdiyim servis ID-lərinə</option></select></div>
+    <div data-labbox="tag" hidden>
+      <div class="row"><div class="lbl">Etiket mətni<small>Hazır: ƏN SƏRFƏLİ · YENİ · POPULYAR · ENDİRİM · SON FÜRSƏT · SÜRƏTLİ · TOP</small></div>
+        <input type="text" name="lab_tag_text" maxlength="24" list="lab-presets" placeholder="ƏN SƏRFƏLİ"></div>
+      <div class="row"><div class="lbl">Etiket rəngi</div>
+        <select name="lab_tag_color"><option value="">Avtomatik</option><option value="red">Qırmızı</option><option value="gold">Qızıl</option><option value="green">Yaşıl</option><option value="blue">Mavi</option><option value="purple">Bənövşəyi</option><option value="dark">Tünd</option></select></div>
+      <div class="row" data-labids hidden><div class="lbl">Servis ID-ləri<small>Hər sətirdə: <code>ID | Etiket</code> (məsələn <code>4522 | YENİ</code>)</small></div>
+        <textarea name="lab_tag_ids" placeholder="4522 | YENİ&#10;4524 | POPULYAR"></textarea></div>
+    </div>
+    <datalist id="lab-presets"><option value="ƏN SƏRFƏLİ"><option value="YENİ"><option value="POPULYAR"><option value="ENDİRİM"><option value="SON FÜRSƏT"><option value="SÜRƏTLİ"><option value="TOP"><option value="HƏDİYYƏ"></datalist>
+    <div class="grp">Popup üzərində</div>
+    <div class="row"><div class="lbl">Künc lenti<small>Sol yuxarı küncdə diaqonal lent (məsələn YENİ, ENDİRİM). Boş = yoxdur</small></div>
+      <div class="dual"><input type="text" name="lab_rib_text" maxlength="16" placeholder="ENDİRİM"><select name="lab_rib_color"><option value="">Avtomatik</option><option value="red">Qırmızı</option><option value="gold">Qızıl</option><option value="green">Yaşıl</option><option value="blue">Mavi</option><option value="purple">Bənövşəyi</option><option value="dark">Tünd</option></select></div></div>
+    <div class="row"><div class="lbl">Başlıq nişanı<small>Kateqoriya etiketinin yanındakı kampaniya nişanı</small></div>
+      <select name="lab_chip_mode" data-labsel="chip"><option value="inherit">Qış modunun ayarı</option><option value="off">Yoxdur</option><option value="custom">Öz mətnim</option></select></div>
+    <div data-labbox="chip" hidden><div class="row"><div class="lbl">Nişan mətni</div><input type="text" name="lab_chip_text" maxlength="30" placeholder="🔥 ENDİRİM"></div></div>
+    <div class="row"><div class="lbl">"Sifariş et" düyməsi<small>Hər servis kartının sağında düymə (servis popup-larında)</small></div>
+      <select name="lab_cta_mode" data-labsel="cta"><option value="inherit">Qış modunun ayarı</option><option value="off">Yoxdur</option><option value="on">Göstər</option></select></div>
+    <div data-labbox="cta" hidden><div class="row"><div class="lbl">Düymə mətni</div><input type="text" name="lab_cta_text" maxlength="22" placeholder="Sifariş et →"></div></div>
+<?php }
+
 function layout_svg(string $k): string {
   $bg = '<rect width="160" height="100" fill="#20233a"/><rect x="8" y="8" width="60" height="6" rx="3" fill="#3a3f5e"/><rect x="8" y="20" width="110" height="5" rx="2.5" fill="#323653"/><rect x="8" y="30" width="90" height="5" rx="2.5" fill="#323653"/><rect x="8" y="46" width="44" height="24" rx="4" fill="#2b2f4a"/><rect x="58" y="46" width="44" height="24" rx="4" fill="#2b2f4a"/><rect x="108" y="46" width="44" height="24" rx="4" fill="#2b2f4a"/>';
   $dim = '<rect width="160" height="100" fill="#000" opacity=".5"/>';
@@ -118,6 +145,7 @@ function ico($n) {
     'plus'   => '<path d="M12 5v14M5 12h14"/>',
     'trash'  => '<path d="M4 7h16M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2M6 7l1 13h10l1-13"/>',
     'clock'  => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    'snow'   => '<path d="M12 2v20M4.9 6.5l14.2 11M19.1 6.5L4.9 17.5M9 4l3 2 3-2M9 20l3-2 3 2"/>',
     'power'  => '<path d="M12 3v9"/><path d="M18.4 6.6a9 9 0 11-12.8 0"/>',
     'shield' => '<path d="M12 3l8 3v6c0 5-3.4 8.4-8 9-4.6-.6-8-4-8-9V6z"/>',
     'user'   => '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/>',
@@ -224,6 +252,7 @@ $nav = [
   'aktif'      => ['ok',     'Aktif popuplar' . (isset($activeCount) ? ' (' . (int) $activeCount . ')' : '')],
   'dusukbakiye' => ['zap',   'Düşük bakiye'],
   'sablonlar'  => ['eye',    'Şablonlar'],
+  'kis'        => ['snow',   'Qış modu'],
   'gorunum'    => ['eye',    'Gösterim kuralları'],
   'sayfalar'   => ['route',  'Sayfa kuralları'],
   'istatistik' => ['chart',  'İstatistik'],
@@ -658,6 +687,87 @@ $nav = [
             <div style="margin-top:16px"><button class="btn" type="submit"><?= ico('save') ?><span>Kaydet</span></button></div>
           </div>
         </div>
+      </form>
+    </div>
+
+    <!-- ═════════ QIŞ MODU ═════════ -->
+    <div class="pane" data-p="kis" hidden>
+      <form method="post" id="winform">
+        <input type="hidden" name="_t" value="<?= $tok ?>"><input type="hidden" name="action" value="winter_save"><input type="hidden" name="pv_mode" value="winter">
+
+        <div class="card">
+          <h2><?= ico('snow') ?> Qış modu
+            <span class="pill <?= $winter['enabled'] ? 'on' : 'off' ?>" style="margin-left:8px"><b></b><?= $winter['enabled'] ? 'Açıq' : 'Bağlı' ?></span></h2>
+          <p class="hint">Popup-lara qış dizaynı verir. Qar və bütün effektlər <b>yalnız popup-un içində</b> qalır, saytın özünə toxunmur.
+             Klassik pəncərə, alt panel, tam ekran və yan panel yerləşimlərində işləyir.</p>
+          <div class="body"><div class="rows">
+            <div class="row"><div class="lbl">Qış modu açıq<small>Anahtara basanda dərhal yadda saxlanır</small></div>
+              <label class="sw"><input type="checkbox" name="win_enabled" <?= $winter['enabled'] ? 'checked' : '' ?> onchange="this.form.submit()"><i></i></label></div>
+            <div class="row"><div class="lbl">Tarix aralığı<small>Boş = həmişə. Aralıqdan kənarda qış modu avtomatik söndürülür</small></div>
+              <div class="dual"><input type="date" name="win_from" value="<?= h($winter['from']) ?>"><span class="dash">–</span><input type="date" name="win_to" value="<?= h($winter['to']) ?>"></div></div>
+            <div class="row"><div class="lbl">Hansı popup-lara<small>Popup-un öz "Etiketlər" sekməsindən də açıb-bağlamaq olar</small></div>
+              <select name="win_scope" data-winscope><option value="all" <?= $winter['scope'] === 'all' ? 'selected' : '' ?>>Bütün popup-lara</option><option value="selected" <?= $winter['scope'] === 'selected' ? 'selected' : '' ?>>Yalnız seçdiklərimə</option></select></div>
+            <div data-winpicks <?= $winter['scope'] === 'selected' ? '' : 'hidden' ?>>
+              <div class="row"><div class="lbl">Seçilmiş popup-lar</div>
+                <div style="display:flex;flex-direction:column;gap:8px">
+                  <?php foreach ($winPicks as $wid => $wn): ?>
+                    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="win_ids[]" value="<?= h($wid) ?>" <?= in_array($wid, $winter['ids'], true) ? 'checked' : '' ?>> <?= h($wn) ?></label>
+                  <?php endforeach; ?>
+                  <?php if (!$winPicks): ?><span class="hint" style="margin:0">Popup yoxdur.</span><?php endif; ?>
+                </div></div>
+            </div>
+          </div></div>
+        </div>
+
+        <div class="card" style="position:sticky;top:8px;z-index:6">
+          <div class="body" style="padding-top:14px">
+            <div class="livepv" style="position:static;box-shadow:none;border:0;padding:0;margin:0">
+              <div class="livepv-bar"><b>Canlı önizləmə</b><span class="hint" style="margin:0">Seçdiyin dizayn və ayarlar anında görünür</span>
+                <span class="livepv-sw"><button type="button" class="btn sec sm on" data-pvw="100%">Kompüter</button><button type="button" class="btn sec sm" data-pvw="375px">Telefon</button></span></div>
+              <div class="livepv-box"><iframe id="winpv" title="Canlı önizləmə" sandbox="allow-scripts" style="height:340px"></iframe></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2><?= ico('eye') ?> Dizayn</h2>
+          <div class="body">
+            <div class="tplgrid" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">
+              <?php foreach (popup_winter_designs() as $dk => $dn): ?>
+                <label class="tplc" style="cursor:pointer;display:block">
+                  <div class="tplp" style="padding:0;height:auto"><img src="wthumb-<?= h($dk) ?>.jpg" alt="<?= h($dn) ?>" style="width:100%;display:block" loading="lazy"></div>
+                  <div class="tplf"><span><input type="radio" name="win_design" value="<?= h($dk) ?>" <?= $winter['design'] === $dk ? 'checked' : '' ?>> <b><?= h($dn) ?></b></span></div>
+                </label>
+              <?php endforeach; ?>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2><?= ico('gauge') ?> Qar</h2>
+          <p class="hint">Qar yüngül animasiyadır (yalnız hərəkət, işləmə yükü az). Telefonda azaldıla və ya söndürülə bilər. "Hərəkəti azalt" seçimi açıq cihazlarda qar hərəkətsiz qalır.</p>
+          <div class="body"><div class="rows">
+            <div class="row"><div class="lbl">Qar yağsın</div><label class="sw"><input type="checkbox" name="win_snow" <?= $winter['snow'] ? 'checked' : '' ?>><i></i></label></div>
+            <div class="row"><div class="lbl">Sıxlıq</div><select name="win_density"><?php foreach (['low' => 'Az', 'mid' => 'Orta', 'high' => 'Çox'] as $k => $v): ?><option value="<?= $k ?>" <?= $winter['density'] === $k ? 'selected' : '' ?>><?= $v ?></option><?php endforeach; ?></select></div>
+            <div class="row"><div class="lbl">Sürət</div><select name="win_speed"><?php foreach (['slow' => 'Yavaş', 'mid' => 'Orta', 'fast' => 'Sürətli'] as $k => $v): ?><option value="<?= $k ?>" <?= $winter['speed'] === $k ? 'selected' : '' ?>><?= $v ?></option><?php endforeach; ?></select></div>
+            <div class="row"><div class="lbl">Telefonda</div><select name="win_mobile"><?php foreach (['less' => 'Yarı qədər qar', 'same' => 'Eyni', 'off' => 'Qar olmasın'] as $k => $v): ?><option value="<?= $k ?>" <?= $winter['mobile'] === $k ? 'selected' : '' ?>><?= $v ?></option><?php endforeach; ?></select></div>
+          </div></div>
+        </div>
+
+        <div class="card">
+          <h2><?= ico('zap') ?> Satış elementləri</h2>
+          <p class="hint">Qış modu açıq olan popup-larda görünür. Hər popup-da ayrıca dəyişmək üçün popup-un <b>Etiketlər</b> sekməsinə bax.</p>
+          <div class="body"><div class="rows">
+            <div class="row"><div class="lbl">Kampaniya nişanı<small>Başlıqda kateqoriya etiketinin yanında</small></div>
+              <div class="dual"><label class="sw"><input type="checkbox" name="win_chip_on" <?= $winter['chipOn'] ? 'checked' : '' ?>><i></i></label><input type="text" name="win_chip_text" maxlength="30" value="<?= h($winter['chipText']) ?>"></div></div>
+            <div class="row"><div class="lbl">"Sifariş et" düyməsi<small>Hər servis kartında; ən sərfəli kartda dolu, qalanlarda çərçivəli</small></div>
+              <div class="dual"><label class="sw"><input type="checkbox" name="win_cta_on" <?= $winter['ctaOn'] ? 'checked' : '' ?>><i></i></label><input type="text" name="win_cta_text" maxlength="22" value="<?= h($winter['ctaText']) ?>"></div></div>
+            <div class="row"><div class="lbl">Ən ucuz servis etiketi<small>Ən ucuz servisin üstündə</small></div>
+              <div class="dual"><label class="sw"><input type="checkbox" name="win_tag_on" <?= $winter['tagOn'] ? 'checked' : '' ?>><i></i></label><input type="text" name="win_tag_text" maxlength="24" value="<?= h($winter['tagText']) ?>"></div></div>
+          </div></div>
+        </div>
+
+        <div><button class="btn" type="submit"><?= ico('save') ?><span>Yadda saxla</span></button></div>
       </form>
     </div>
 
@@ -1173,6 +1283,7 @@ window.<?= h(($cl['segment']['varName'] ?? 'PANEL_USER')) ?> = {
         <button type="button" data-s="zaman">Zamanlama</button>
         <button type="button" data-s="hedef">Hedefleme</button>
         <button type="button" data-s="segment">Segment</button>
+        <button type="button" data-s="etiket">Etiketlər</button>
         <button type="button" data-s="kural">Kurallar</button>
       </div>
       <div class="mdl-body">
@@ -1214,6 +1325,7 @@ window.<?= h(($cl['segment']['varName'] ?? 'PANEL_USER')) ?> = {
         <div data-sec="zaman" hidden><div class="rows"><?php f_schedule(); f_trigger(); ?></div></div>
         <div data-sec="hedef"  hidden><div class="rows"><?php f_targeting(); ?></div></div>
         <div data-sec="segment" hidden><?php f_segment(); ?></div>
+        <div data-sec="etiket" hidden><div class="rows"><?php f_labels_rows(); ?></div></div>
         <div data-sec="kural"  hidden><div class="rows"><?php f_overrides(); ?></div></div>
       </div>
       <div class="mdl-foot">
@@ -1243,6 +1355,7 @@ window.<?= h(($cl['segment']['varName'] ?? 'PANEL_USER')) ?> = {
         <button type="button" data-s="zaman">Zamanlama</button>
         <button type="button" data-s="hedef">Hedefleme</button>
         <button type="button" data-s="segment">Segment</button>
+        <button type="button" data-s="etiket">Etiketlər</button>
         <button type="button" data-s="kural">Kurallar</button>
       </div>
       <div class="mdl-body">
@@ -1287,6 +1400,7 @@ window.<?= h(($cl['segment']['varName'] ?? 'PANEL_USER')) ?> = {
         <div data-sec="zaman" hidden><div class="rows"><?php f_schedule(); f_trigger(); ?></div></div>
         <div data-sec="hedef"  hidden><div class="rows"><?php f_targeting(); ?></div></div>
         <div data-sec="segment" hidden><?php f_segment(); ?></div>
+        <div data-sec="etiket" hidden><div class="rows"><?php f_labels_rows(); ?></div></div>
         <div data-sec="kural"  hidden><div class="rows"><?php f_overrides(); ?></div></div>
       </div>
       <div class="mdl-foot">
@@ -1376,6 +1490,12 @@ var PDATA = {
     var trig = form.querySelector('select[data-trig]');
     var trow = form.querySelector('[data-trigrow]');
     if (trig && trow) trow.hidden = (trig.value !== 'scroll');
+    form.querySelectorAll('[data-labsel]').forEach(function (sel) {
+      var bx = form.querySelector('[data-labbox="' + sel.dataset.labsel + '"]'); if (!bx) return;
+      var v = sel.value;
+      bx.hidden = sel.dataset.labsel === 'tag' ? ['inherit', 'none'].indexOf(v) > -1 : sel.dataset.labsel === 'chip' ? v !== 'custom' : v !== 'on';
+      var ids = bx.querySelector('[data-labids]'); if (ids) ids.hidden = (v !== 'ids');
+    });
     var ls = form.querySelector('[data-lay-sel]');
     if (ls) form.querySelectorAll('[data-lay]').forEach(function (r) { r.hidden = (r.dataset.lay !== ls.value); });
     form.querySelectorAll('[data-cp]').forEach(function (cp) { syncCp(cp); });
@@ -1487,6 +1607,18 @@ var PDATA = {
   }
 
   /* ---------- şablonlarım: kullan / kaydet ---------- */
+
+  /* Qış modu sekmesi */
+  var wf = document.getElementById('winform'), wfr = document.getElementById('winpv');
+  if (wf && wfr) {
+    var wpane = wf.closest('.pane');
+    var soonW = bindLive(wf, wfr, function () { return !wpane.hidden; });
+    bindDevice(wf, wfr);
+    document.querySelectorAll('#nav a').forEach(function (a) { a.addEventListener('click', function () { setTimeout(soonW, 120); }); });
+    var wsc = wf.querySelector('[data-winscope]'), wpk = wf.querySelector('[data-winpicks]');
+    if (wsc && wpk) wsc.addEventListener('change', function () { wpk.hidden = (wsc.value !== 'selected'); });
+    soonW();
+  }
   document.querySelectorAll('[data-mytpl-use]').forEach(function (b) {
     b.addEventListener('click', function () {
       var d = PDATA.mytpls[b.dataset.mytplUse]; if (!d) return;
@@ -1565,7 +1697,7 @@ var PDATA = {
   document.addEventListener('change', function (e) {
     var t = e.target;
     if (!t.closest || !(t.closest('.mdl') || t.closest('[data-styleform]'))) return;
-    if (t.matches('select[data-trig]') || t.matches('[data-toggle]') || t.matches('[data-lay-sel]')) syncConditionals(t.closest('form'));
+    if (t.matches('select[data-trig]') || t.matches('[data-toggle]') || t.matches('[data-lay-sel]') || t.matches('[data-labsel]')) syncConditionals(t.closest('form'));
     if (t.matches('[data-toggle="stil"]') && t.checked) fillStyle(t.closest('form'), false);
     if (t.matches('[data-skin-sel]')) { var fm = t.closest('form'), on = fm.querySelector('[data-toggle="stil"]'); if (on && on.checked) fillStyle(fm, true); }
   });

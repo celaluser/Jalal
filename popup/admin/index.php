@@ -1,5 +1,5 @@
 <?php
-// IGFP-BUILD:11
+// IGFP-BUILD:12
 define('IGFP_ADMIN', true);
 /**
  * =============================================================
@@ -147,6 +147,8 @@ function pcommon(int $defPriority): array {
         'name'      => trim((string) pv('name')),
         'enabled'   => pbool('enabled'),
         'priority'  => max(0, min(999, pint('priority', $defPriority))),
+        'winter'    => in_array(pv('lab_winter'), ['on', 'off'], true) ? pv('lab_winter') : '',
+        'labels'    => popup_labels_from_input($_POST),
         'theme'     => in_array(pv('theme'), ['','instagram','tiktok','whatsapp','telegram','youtube','default'], true) ? pv('theme') : '',
         'schedule'  => pschedule(),
         'trigger'   => ptrigger(),
@@ -206,6 +208,17 @@ function form_data(array $p, bool $isAuto): array {
         'enabled'        => !empty($p['enabled']) ? 1 : 0,
         'priority'       => (int) ($p['priority'] ?? ($isAuto ? 10 : 20)),
         'theme'          => (string) ($p['theme'] ?? ''),
+        'lab_winter'     => in_array((string) ($p['winter'] ?? ''), ['on', 'off'], true) ? (string) $p['winter'] : '',
+        'lab_tag_mode'   => (string) ($p['labels']['tag']['mode'] ?? 'inherit'),
+        'lab_tag_text'   => (string) ($p['labels']['tag']['text'] ?? ''),
+        'lab_tag_color'  => (string) ($p['labels']['tag']['color'] ?? ''),
+        'lab_tag_ids'    => implode("\n", array_map(function ($id, $tx) { return $id . ' | ' . $tx; }, array_keys((array) ($p['labels']['tag']['ids'] ?? [])), (array) ($p['labels']['tag']['ids'] ?? []))),
+        'lab_rib_text'   => (string) ($p['labels']['ribbon']['text'] ?? ''),
+        'lab_rib_color'  => (string) ($p['labels']['ribbon']['color'] ?? ''),
+        'lab_chip_mode'  => (string) ($p['labels']['chip']['mode'] ?? 'inherit'),
+        'lab_chip_text'  => (string) ($p['labels']['chip']['text'] ?? ''),
+        'lab_cta_mode'   => (string) ($p['labels']['cta']['mode'] ?? 'inherit'),
+        'lab_cta_text'   => (string) ($p['labels']['cta']['text'] ?? ''),
         'sc_hfrom'       => (string) ($sc['hours']['from'] ?? ''),
         'sc_hto'         => (string) ($sc['hours']['to'] ?? ''),
         'sc_days'        => array_map('strval', (array) ($sc['days'] ?? [])),
@@ -526,6 +539,26 @@ if ($action === 'lowbal_save') {
     }
 }
 
+/* --- QIŞ MODU: kaydet --- */
+if ($action === 'winter_save') {
+    $tab = 'kis';
+    $w = popup_winter_norm([
+        'enabled' => pbool('win_enabled'), 'design' => (string) pv('win_design'), 'scope' => (string) pv('win_scope'),
+        'ids' => (array) ($_POST['win_ids'] ?? []), 'from' => pv('win_from'), 'to' => pv('win_to'),
+        'snow' => pbool('win_snow'), 'density' => (string) pv('win_density'), 'speed' => (string) pv('win_speed'), 'mobile' => (string) pv('win_mobile'),
+        'chipOn' => pbool('win_chip_on'), 'chipText' => pv('win_chip_text'), 'ctaOn' => pbool('win_cta_on'), 'ctaText' => pv('win_cta_text'),
+        'tagOn' => pbool('win_tag_on'), 'tagText' => pv('win_tag_text'),
+    ]);
+    if (!popup_settings_save(['winter' => $w], 'qış modu ' . ($w['enabled'] ? 'açık (' . $w['design'] . ')' : 'kapalı'))) {
+        $msg = 'Kaydedilemedi — settings.json izni?'; $msgType = 'err';
+    } else {
+        $res = popup_run();
+        $msg = 'Qış modu ' . ($w['enabled'] ? 'AÇIQ' : 'BAĞLI') . '. ' . ($res['ok'] ? 'embed.js yenilendi.' : 'AMA: ' . $res['msg']);
+        $msgType = $res['ok'] ? 'ok' : 'err';
+        $cfg = popup_config();
+    }
+}
+
 /* --- ARŞİVLE / ARŞİVDEN ÇIKAR --- */
 if ($action === 'archive' || $action === 'unarchive') {
     $tab = 'popuplar';
@@ -754,6 +787,12 @@ $lbCur['lb_perday']  = (int) ($lbRu['perDay'] ?? 5);
 $lbCur['lb_persess'] = (int) ($lbRu['perSession'] ?? 2);
 $lbCur['lb_gap']     = (int) ($lbRu['minGapMinutes'] ?? 30);
 $lbOn = !empty($lbCur['lb_on']);
+
+/* QIŞ MODU sekmesi */
+$winter = popup_winter_norm($cfg['winter'] ?? []);
+$winPicks = [];
+foreach ((array) $cfg['autos'] as $x)  { if (!empty($x['id']) && empty($x['archived'])) $winPicks[$x['id']] = ($x['name'] ?? $x['id']) . ' (oto)'; }
+foreach ((array) $cfg['popups'] as $x) { if (!empty($x['id']) && empty($x['archived'])) $winPicks[$x['id']] = $x['name'] ?? $x['id']; }
 
 /* kupon kullanım sayaçları (limitli popuplar için) */
 $couponUse = [];

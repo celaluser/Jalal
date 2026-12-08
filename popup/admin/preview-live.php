@@ -1,5 +1,5 @@
 <?php
-// IGFP-BUILD:11
+// IGFP-BUILD:12
 define('IGFP_ADMIN', true);
 /**
  * Panelde, kaydedilmemiş form durumunun canlı önizlemesi.
@@ -8,9 +8,23 @@ define('IGFP_ADMIN', true);
 require __DIR__ . '/auth.php';
 if (!adm_logged_in() || !adm_csrf_ok()) { http_response_code(403); exit('Forbidden'); }
 
-$m = array_merge(popup_manual_default(), popup_manual_fields_from($_POST), ['id' => 'live', 'enabled' => true]);
-if (trim($m['btn_text']) !== '' && trim($m['btn_url']) === '') $m['btn_url'] = '#';
-$p = popup_build_manual($m, popup_config());
+$cfgAll = popup_config();
+$winCfg = popup_winter_norm($cfgAll['winter'] ?? []);
+if (($_POST['pv_mode'] ?? '') === 'winter') {                  // Qış modu sekmesi: örnek servis popup'ı + formdaki ayarlar
+    $p = popup_sample_services_popup();
+    $winCfg = popup_winter_norm([
+        'enabled' => true, 'design' => (string) ($_POST['win_design'] ?? 'gold'), 'scope' => 'all',
+        'snow' => isset($_POST['win_snow']), 'density' => (string) ($_POST['win_density'] ?? 'mid'), 'speed' => (string) ($_POST['win_speed'] ?? 'mid'), 'mobile' => (string) ($_POST['win_mobile'] ?? 'less'),
+        'chipOn' => isset($_POST['win_chip_on']), 'chipText' => $_POST['win_chip_text'] ?? '', 'ctaOn' => isset($_POST['win_cta_on']), 'ctaText' => $_POST['win_cta_text'] ?? '',
+        'tagOn' => isset($_POST['win_tag_on']), 'tagText' => $_POST['win_tag_text'] ?? '',
+    ]);
+} else {
+    $m = array_merge(popup_manual_default(), popup_manual_fields_from($_POST), ['id' => 'live', 'enabled' => true,
+        'labels' => popup_labels_from_input($_POST), 'winter' => in_array((string) ($_POST['lab_winter'] ?? ''), ['on', 'off'], true) ? $_POST['lab_winter'] : '']);
+    if (trim($m['btn_text']) !== '' && trim($m['btn_url']) === '') $m['btn_url'] = '#';
+    $p = popup_build_manual($m, $cfgAll);
+}
+
 
 header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store');
@@ -21,8 +35,8 @@ if ($p === null) {
 }
 $p['pid'] = 'live'; $p['v'] = 'live'; $p['trigger'] = ['type' => 'load', 'scrollPercent' => 50];
 $tplFile = popup_paths()['template'];
-$client = popup_config()['client'];
-$client['enabled'] = true; $client['stats'] = ['enabled' => false, 'url' => '']; $client['killCheck'] = ['enabled' => false, 'url' => ''];
+$client = $cfgAll['client'];
+$client['enabled'] = true; $client['winter'] = $winCfg; $client['perfMode'] = false; $client['stats'] = ['enabled' => false, 'url' => '']; $client['killCheck'] = ['enabled' => false, 'url' => ''];
 $js = popup_embed_js((string) file_get_contents($tplFile), [$p], $client);
 ?><!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>html,body{margin:0;height:100%}body{background:linear-gradient(135deg,#2c3045,#14151c);font-family:system-ui}

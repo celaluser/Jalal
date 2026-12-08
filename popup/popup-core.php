@@ -1,6 +1,6 @@
 <?php
-// IGFP-BUILD:11
-define('IGFP_BUILD', 11);
+// IGFP-BUILD:12
+define('IGFP_BUILD', 12);
 /**
  * =============================================================
  *  POPUP ÇEKİRDEĞİ  —  ŞEMA v3
@@ -59,6 +59,8 @@ function popup_auto_default(): array {
         'enabled'           => true,
         'priority'          => 10,
         'theme'             => '',
+        'winter'            => '',     // '' = global qış ayarını izle | 'on' | 'off'
+        'labels'            => null,   // etiketler (YENİ / ƏN SƏRFƏLİ, lent, nişan, düymə)
         'schedule'          => popup_schedule_default(),
         'trigger'           => popup_trigger_default(),
         'targeting'         => popup_targeting_default(),
@@ -209,6 +211,101 @@ function popup_lowbal_tpls(): array {
     ];
 }
 
+/* ---------------- ETİKETLER + QIŞ MODU ---------------- */
+function popup_label_colors(): array { return ['', 'red', 'gold', 'green', 'blue', 'purple', 'dark']; }
+function popup_label_text($v, int $max = 24): string {
+    $v = trim(strip_tags((string) $v));
+    return mb_substr($v, 0, $max);
+}
+/**
+ * Popup etiketleri. Hiçbiri ayarlı değilse null.
+ *  tag:    kart etiketi  mode inherit|none|cheapest|first|all|ids
+ *  ribbon: köşe lenti (text boşsa yok)
+ *  chip:   başlıktaki kampanya nişanı  mode inherit|off|custom
+ *  cta:    kartlardaki "Sifariş et →" düyməsi  mode inherit|off|on
+ */
+function popup_norm_labels($v): ?array {
+    if (!is_array($v)) return null;
+    $o = [];
+    $tm = (string) ($v['tag']['mode'] ?? 'inherit');
+    if (in_array($tm, ['none', 'cheapest', 'first', 'all', 'ids'], true)) {
+        $t = ['mode' => $tm, 'text' => popup_label_text($v['tag']['text'] ?? ''), 'color' => in_array((string) ($v['tag']['color'] ?? ''), popup_label_colors(), true) ? (string) $v['tag']['color'] : ''];
+        if ($t['text'] === '' && $tm !== 'none' && $tm !== 'ids') $t['text'] = $tm === 'cheapest' ? 'ƏN SƏRFƏLİ' : 'YENİ';
+        if ($tm === 'ids') {
+            $ids = [];
+            foreach ((array) ($v['tag']['ids'] ?? []) as $id => $tx) {
+                $id = preg_replace('/[^0-9A-Za-z_-]/', '', (string) $id); $tx = popup_label_text($tx);
+                if ($id !== '' && $tx !== '' && count($ids) < 30) $ids[$id] = $tx;
+            }
+            $t['ids'] = $ids;
+        }
+        $o['tag'] = $t;
+    }
+    $rt = popup_label_text($v['ribbon']['text'] ?? '', 16);
+    if ($rt !== '') $o['ribbon'] = ['text' => $rt, 'color' => in_array((string) ($v['ribbon']['color'] ?? ''), popup_label_colors(), true) ? (string) $v['ribbon']['color'] : ''];
+    $cm = (string) ($v['chip']['mode'] ?? 'inherit');
+    if ($cm === 'off') $o['chip'] = ['mode' => 'off', 'text' => ''];
+    elseif ($cm === 'custom' && popup_label_text($v['chip']['text'] ?? '', 30) !== '') $o['chip'] = ['mode' => 'custom', 'text' => popup_label_text($v['chip']['text'], 30)];
+    $am = (string) ($v['cta']['mode'] ?? 'inherit');
+    if ($am === 'off') $o['cta'] = ['mode' => 'off', 'text' => ''];
+    elseif ($am === 'on') $o['cta'] = ['mode' => 'on', 'text' => popup_label_text($v['cta']['text'] ?? '', 22) ?: 'Sifariş et →'];
+    return $o ?: null;
+}
+/** Panel formundan (lab_* alanları) etiketler */
+function popup_labels_from_input(array $in): ?array {
+    $g = function ($k) use ($in) { return (string) ($in[$k] ?? ''); };
+    $ids = [];
+    foreach (preg_split('/\R/', $g('lab_tag_ids')) as $ln) {
+        $p = array_map('trim', explode('|', $ln, 2));
+        if (($p[0] ?? '') !== '' && ($p[1] ?? '') !== '') $ids[$p[0]] = $p[1];
+    }
+    return popup_norm_labels([
+        'tag'    => ['mode' => $g('lab_tag_mode'), 'text' => $g('lab_tag_text'), 'color' => $g('lab_tag_color'), 'ids' => $ids],
+        'ribbon' => ['text' => $g('lab_rib_text'), 'color' => $g('lab_rib_color')],
+        'chip'   => ['mode' => $g('lab_chip_mode'), 'text' => $g('lab_chip_text')],
+        'cta'    => ['mode' => $g('lab_cta_mode'), 'text' => $g('lab_cta_text')],
+    ]);
+}
+function popup_winter_designs(): array { return ['gold' => 'Qış Satışı', 'night' => 'Gecə Qışı', 'gift' => 'Hədiyyə']; }
+function popup_winter_default(): array {
+    return [
+        'enabled' => false, 'design' => 'gold', 'scope' => 'all', 'ids' => [], 'from' => '', 'to' => '',
+        'snow' => true, 'density' => 'mid', 'speed' => 'mid', 'mobile' => 'less',
+        'chipOn' => true, 'chipText' => '❄ QIŞ KAMPANİYASI', 'ctaOn' => true, 'ctaText' => 'Sifariş et →', 'tagOn' => true, 'tagText' => 'ƏN SƏRFƏLİ',
+    ];
+}
+function popup_norm_date($v): string { $v = trim((string) $v); return preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) ? $v : ''; }
+function popup_winter_norm($v): array {
+    $d = popup_winter_default(); $v = is_array($v) ? $v : [];
+    $o = $d;
+    $o['enabled'] = !empty($v['enabled']);
+    $o['design']  = isset(popup_winter_designs()[(string) ($v['design'] ?? '')]) ? (string) $v['design'] : $d['design'];
+    $o['scope']   = (($v['scope'] ?? '') === 'selected') ? 'selected' : 'all';
+    $o['ids']     = array_values(array_unique(array_filter(array_map(function ($x) { return preg_replace('/[^0-9A-Za-z_-]/', '', (string) $x); }, (array) ($v['ids'] ?? [])), 'strlen')));
+    $o['from']    = popup_norm_date($v['from'] ?? ''); $o['to'] = popup_norm_date($v['to'] ?? '');
+    $o['snow']    = !array_key_exists('snow', $v) ? $d['snow'] : !empty($v['snow']);
+    $o['density'] = in_array((string) ($v['density'] ?? ''), ['low', 'mid', 'high'], true) ? (string) $v['density'] : $d['density'];
+    $o['speed']   = in_array((string) ($v['speed'] ?? ''), ['slow', 'mid', 'fast'], true) ? (string) $v['speed'] : $d['speed'];
+    $o['mobile']  = in_array((string) ($v['mobile'] ?? ''), ['same', 'less', 'off'], true) ? (string) $v['mobile'] : $d['mobile'];
+    foreach (['chipOn', 'ctaOn', 'tagOn'] as $k) $o[$k] = !array_key_exists($k, $v) ? $d[$k] : !empty($v[$k]);
+    $o['chipText'] = popup_label_text($v['chipText'] ?? $d['chipText'], 30) ?: $d['chipText'];
+    $o['ctaText']  = popup_label_text($v['ctaText']  ?? $d['ctaText'], 22) ?: $d['ctaText'];
+    $o['tagText']  = popup_label_text($v['tagText']  ?? $d['tagText'], 24) ?: $d['tagText'];
+    return $o;
+}
+/** Panel önizlemesi için örnek servis popup'ı (TikTok) */
+function popup_sample_services_popup(): array {
+    $a = popup_auto_default(); $a['id'] = 'sample'; $a['category_mode'] = 'manual'; $a['category_manual'] = 'TikTok Canlı Yayım Bəyəni'; $a['theme'] = 'tiktok';
+    $list = [
+        ['service' => '4522', 'category' => 'TikTok Canlı Yayım Bəyəni | PK Xal', 'name' => 'TikTok Canlı Yayım Bəyəni | Keyfiyyətli | Leğv Butonu Aktiv | Qarantisiz ⚠️ | Sürətli 🚀', 'rate' => '0.05'],
+        ['service' => '4523', 'category' => 'TikTok Canlı Yayım Bəyəni | PK Xal', 'name' => 'TikTok Canlı Yayım Bəyəni | Keyfiyyətli | Leğv Butonu Aktiv | 30 Gün Qarantili ♻️| Sürətli 🚀', 'rate' => '0.06'],
+        ['service' => '4524', 'category' => 'TikTok Canlı Yayım Bəyəni | PK Xal', 'name' => 'TikTok Canlı Yayım PK Xal | Keyfiyyətli | Qarantisiz ⚠️ | Sürətli 🚀', 'rate' => '0.34'],
+    ];
+    $r = popup_build_auto($list, $a, popup_defaults());
+    $p = $r['payload'] ?? []; $p['theme'] = 'tiktok';
+    return $p;
+}
+
 /** Güvenli CSS değeri (renk / gradyan). Geçersizse ''. */
 function popup_css_val($v): string {
     $v = trim((string) $v);
@@ -288,6 +385,8 @@ function popup_manual_default(): array {
         'enabled'      => true,
         'priority'     => 20,
         'theme'        => 'telegram',
+        'winter'       => '',
+        'labels'       => null,
         'schedule'     => popup_schedule_default(),
         'trigger'      => popup_trigger_default(),
         'targeting'    => popup_targeting_default(),
@@ -331,6 +430,7 @@ function popup_defaults(): array {
         'autos'  => [],   // otomatik popuplar
         'popups' => [],   // manuel popuplar
         'mytpls' => [],   // kullanıcının kendi kaydettiği şablonlar
+        'winter' => [],   // qış modu (popup_winter_norm ile tamamlanır)
 
         // --- tarayıcı tarafı (embed.js'e gömülür) ---
         'client' => [
@@ -797,6 +897,8 @@ function popup_common_fields(array $x, int $defPriority): array {
     return [
         'priority'  => (int) ($x['priority'] ?? $defPriority),
         'theme'     => (string) ($x['theme'] ?? ''),
+        'winter'    => in_array((string) ($x['winter'] ?? ''), ['on', 'off'], true) ? (string) $x['winter'] : '',
+        'labels'    => popup_norm_labels($x['labels'] ?? null),
         'schedule'  => popup_norm_schedule($x['schedule']  ?? null),
         'trigger'   => popup_norm_trigger($x['trigger']    ?? null),
         'targeting' => popup_norm_targeting($x['targeting'] ?? null),
@@ -878,6 +980,7 @@ function popup_build_auto(array $list, array $a, array $c): array {
             'id'    => $it['id'],
             'name'  => $it['name'],
             'price' => popup_price($a, $it['rate']),
+            'r'     => (float) $it['rate'] * (float) ($a['price_multiplier'] ?? 1),
             'url'   => str_replace('{id}', rawurlencode($it['id']), $a['order_url']),
         ];
     }
@@ -1105,6 +1208,7 @@ function popup_publish(array $c, array $popups, array $autos): array {
 
     $client = $c['client'];
     $client['enabled'] = !empty($c['enabled']);
+    $client['winter'] = popup_winter_norm($c['winter'] ?? []);
     $js = popup_embed_js($tpl, $popups, $client);
     $js = "/* Otomatik uretildi: " . date('Y-m-d H:i:s') . "  - elle duzenlemeyin. */\n" . $js;
 
@@ -1155,7 +1259,7 @@ function popup_run(): array {
 /* ---------------- AYARLARI KAYDET ---------------- */
 /** settings.json'a yazılabilecek alanlar (şifre/anahtar asla buraya girmez) */
 function popup_settings_save(array $new, string $auditNote = ''): bool {
-    $allow = ['schema_version', 'enabled', 'autos', 'popups', 'client', 'mytpls'];
+    $allow = ['schema_version', 'enabled', 'autos', 'popups', 'client', 'mytpls', 'winter'];
     $clean = [];
     foreach ($allow as $k) { if (array_key_exists($k, $new)) $clean[$k] = $new[$k]; }
     $clean['schema_version'] = POPUP_SCHEMA;

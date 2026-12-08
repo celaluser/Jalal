@@ -207,3 +207,18 @@ Gösterim kuralları → **Hız (PageSpeed)**:
 
 `.htaccess` artık `embed.js`'i sıkıştırır (yaklaşık 66 KB → 16 KB) ve 10 dk önbellekler.
 PageSpeed/Lighthouse botu popup'ı hiç göstermez (bot filtresi); popup'ın sayfa puanına etkisi bu yüzden sadece `embed.js` dosyasının indirilmesidir.
+
+---
+
+## Qış modu ve Etiketlər
+
+**Qış modu** sekməsi: açıq/bağlı, tarix aralığı, hansı popup-lara (hamısı ya da seçilənlər), 3 dizayn
+(Qış Satışı, Gecə Qışı, Hədiyyə), qar (sıxlıq, sürət, telefonda az/yox) və satış elementləri (kampaniya nişanı,
+"Sifariş et →" düyməsi, ən ucuz servis etiketi). Üstdə canlı önizləmə var. Qar və bütün dekor **yalnız popup-un
+içindədir**, saytın öz qarına toxunmur. Klassik pəncərə, alt panel, tam ekran və yan panel yerləşimlərində işləyir.
+
+**Etiketlər** (hər popup-un redaktə pəncərəsində, yeni "Etiketlər" sekməsi; qış modundan müstəqil də işləyir):
+- Servis kartı etiketi: ƏN SƏRFƏLİ, YENİ, POPULYAR, ENDİRİM… (ən ucuza / ilkinə / hamısına / seçdiyin servis ID-lərinə), rəngi seçilir.
+- Künc lenti (sol yuxarıda diaqonal): YENİ, ENDİRİM…
+- Başlıq nişanı və kartlarda "Sifariş et →" düyməsi.
+- Popup-da "Qış modu": qlobal ayarı izlə / zorla aç / bağla.
