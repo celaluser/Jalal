@@ -1,4 +1,4 @@
-/* IGFP-BUILD:13 */
+/* IGFP-BUILD:14 */
 /* =============================================================
    ÇOKLU POPUP - SABLON DOSYASI
    popup-cron.php her calistiginda bu sablonu alir, POPUPS ve
@@ -728,7 +728,7 @@
     return w;
   }
   function effLabels(p, w) {
-    var L = p.labels || {}, o = { tag: null, ribbon: L.ribbon || null, chip: null, cta: null };
+    var L = p.labels || {}, o = { tag: null, ribbon: L.ribbon || null, chip: null, cta: null, fx: L.effect || "" };
     if (L.tag) o.tag = L.tag.mode === "none" ? null : L.tag;
     else if (w && w.tagOn) o.tag = { mode: "cheapest", text: w.tagText, color: "" };
     if (L.chip) o.chip = L.chip.mode === "off" ? null : { text: L.chip.text };
@@ -747,6 +747,10 @@
     + ".igfp-ov .wchip{display:inline-block;margin-left:10px;vertical-align:middle;font-size:11px;font-weight:800;letter-spacing:.12em;padding:8px 13px;border-radius:999px;"
     +   "background:var(--wchip,rgba(255,255,255,.12));color:var(--wchipfg,#fff)}"
     + ".igfp-ov .wrib{position:absolute;left:-54px;top:26px;width:230px;padding:8px 0;text-align:center;transform:rotate(-38deg);font:800 12px sans-serif;letter-spacing:.2em;box-shadow:0 4px 14px rgba(0,0,0,.45);z-index:3}"
+    + ".igfp-ov .wcta.wfx-shine{position:relative;overflow:hidden}.igfp-ov .wfx-shine:after{content:'';position:absolute;top:0;bottom:0;left:0;width:40%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.6),transparent);animation:wshine 2.8s ease-in-out infinite}"
+    + "@keyframes wshine{0%{transform:translateX(-130%) skewX(-20deg)}55%,100%{transform:translateX(280%) skewX(-20deg)}}"
+    + ".igfp-ov .wfx-pulse{animation:wpulse 1.8s ease-in-out infinite}@keyframes wpulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}"
+    + "@media(prefers-reduced-motion:reduce){.igfp-ov .wfx-shine:after,.igfp-ov .wfx-pulse{animation:none}}"
     + ".igfp-ov.wl-rib .igfp-badge,.igfp-ov.wl-rib .igfp-ic{margin-left:46px}"
     + ".igfp-ov .wclip{position:absolute;inset:0;border-radius:28px;overflow:hidden;pointer-events:none;z-index:1}"
     + "@media(max-width:560px){.igfp-ov.wl-cta .igfp-card{flex-wrap:wrap;gap:10px 12px}.igfp-ov.wl-cta .igfp-cl{flex:1 1 100%}.igfp-ov.wl-cta .igfp-price{margin-left:0;font-size:23px}.igfp-ov.wl-cta .wcta{margin-left:auto}"
@@ -844,12 +848,12 @@
     if (p.kind === "services") {
       if (L.cta) ov.classList.add("wl-cta");
       for (i = 0; i < cards.length; i++) {
-        if (L.cta) { var cta = document.createElement("span"); cta.className = "wcta"; cta.textContent = L.cta.text; cards[i].appendChild(cta); if (i === primary) cards[i].classList.add("wfirst"); }
+        if (L.cta) { var cta = document.createElement("span"); cta.className = "wcta"; cta.textContent = L.cta.text; cards[i].appendChild(cta); if (i === primary) { cards[i].classList.add("wfirst"); if (L.fx) cta.classList.add("wfx-" + L.fx); } }
         if (tagIdx[i] != null) {
           var col = (tg && tg.color) || defColor, tag = document.createElement("span");
           tag.className = "wtag"; tag.textContent = tagIdx[i];
           tag.style.cssText = "background:linear-gradient(135deg," + (LCOL[col] || LCOL.red)[0] + "," + (LCOL[col] || LCOL.red)[1] + ");color:" + (LCOL[col] || LCOL.red)[2];
-          cards[i].appendChild(tag); if (!L.cta) cards[i].classList.add("wfirst");
+          cards[i].appendChild(tag); if (!L.cta) cards[i].classList.add("wfirst"); if (L.fx === "shine" && !L.cta) tag.classList.add("wfx-shine");
         }
       }
     }

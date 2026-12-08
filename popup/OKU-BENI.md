@@ -226,3 +226,8 @@ içindədir**, saytın öz qarına toxunmur. Klassik pəncərə, alt panel, tam 
 **Etiketlər sekməsi (yenilənmiş):** üstdə nömrələnmiş şəkil izahı (1 künc lenti, 2 başlıq nişanı, 3 kart etiketi,
 4 "Sifariş et" düyməsi), "Necə görünəcək" canlı önizləməsi (nümunə servislərlə) və bir kliklə seçilən düymələr,
 hazır mətnlər və rəng dairələri var.
+
+**Etiketlər (sadələşdirilmiş):** sekmə açılanda yalnız "Necə görünəcək" önizləməsi və 10 hazır seçim görünür
+(Endirim günü, Ən sərfəli, Yeni servis, Ən çox satılan, Sürətli başlayır, Son fürsət, Hədiyyə, Premium, Sadə, Təmizlə).
+Birinə klik edəndə hamısı doldurulur. Hər şeyi öz əlinlə ayarlamaq üçün "Hər şeyi özüm ayarlamaq istəyirəm" bölməsini aç.
+Yeni: **Effekt** (Parıltı / Nəbz) — "Sifariş et" düyməsi və etiket üçün.

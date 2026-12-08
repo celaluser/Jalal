@@ -1,6 +1,6 @@
 <?php
-// IGFP-BUILD:13
-define('IGFP_BUILD', 13);
+// IGFP-BUILD:14
+define('IGFP_BUILD', 14);
 /**
  * =============================================================
  *  POPUP ÇEKİRDEĞİ  —  ŞEMA v3
@@ -246,6 +246,8 @@ function popup_norm_labels($v): ?array {
     $cm = (string) ($v['chip']['mode'] ?? 'inherit');
     if ($cm === 'off') $o['chip'] = ['mode' => 'off', 'text' => ''];
     elseif ($cm === 'custom' && popup_label_text($v['chip']['text'] ?? '', 30) !== '') $o['chip'] = ['mode' => 'custom', 'text' => popup_label_text($v['chip']['text'], 30)];
+    $fx = (string) ($v['effect'] ?? '');
+    if (in_array($fx, ['shine', 'pulse'], true)) $o['effect'] = $fx;
     $am = (string) ($v['cta']['mode'] ?? 'inherit');
     if ($am === 'off') $o['cta'] = ['mode' => 'off', 'text' => ''];
     elseif ($am === 'on') $o['cta'] = ['mode' => 'on', 'text' => popup_label_text($v['cta']['text'] ?? '', 22) ?: 'Sifariş et →'];
@@ -264,6 +266,7 @@ function popup_labels_from_input(array $in): ?array {
         'ribbon' => ['text' => $g('lab_rib_text'), 'color' => $g('lab_rib_color')],
         'chip'   => ['mode' => $g('lab_chip_mode'), 'text' => $g('lab_chip_text')],
         'cta'    => ['mode' => $g('lab_cta_mode'), 'text' => $g('lab_cta_text')],
+        'effect' => $g('lab_effect'),
     ]);
 }
 function popup_winter_designs(): array { return ['gold' => 'Qış Satışı', 'night' => 'Gecə Qışı', 'gift' => 'Hədiyyə']; }
@@ -304,6 +307,25 @@ function popup_sample_services_popup(): array {
     $r = popup_build_auto($list, $a, popup_defaults());
     $p = $r['payload'] ?? []; $p['theme'] = 'tiktok';
     return $p;
+}
+
+/** Etiketler için hazır seçimlər (bir kliklə hər şeyi dolduran paketlər). Açar = panel form sahələri (lab_*) */
+function popup_label_presets(): array {
+    $base = ['lab_tag_mode' => 'inherit', 'lab_tag_text' => '', 'lab_tag_color' => '', 'lab_tag_ids' => '', 'lab_rib_text' => '', 'lab_rib_color' => '',
+             'lab_chip_mode' => 'inherit', 'lab_chip_text' => '', 'lab_cta_mode' => 'inherit', 'lab_cta_text' => '', 'lab_effect' => ''];
+    $mk = function ($name, $desc, $f) use ($base) { return ['name' => $name, 'desc' => $desc, 'f' => array_merge($base, $f)]; };
+    return [
+        'endirim'  => $mk('Endirim günü', 'Lent + nişan + ən sərfəli etiketi + parıltılı düymə', ['lab_rib_text' => 'ENDİRİM', 'lab_rib_color' => 'red', 'lab_chip_mode' => 'custom', 'lab_chip_text' => '🔥 ENDİRİM', 'lab_tag_mode' => 'cheapest', 'lab_tag_text' => 'ƏN SƏRFƏLİ', 'lab_tag_color' => 'red', 'lab_cta_mode' => 'on', 'lab_cta_text' => 'Sifariş et →', 'lab_effect' => 'shine']),
+        'serfeli'  => $mk('Ən sərfəli', 'Ən ucuz servisə qızıl etiket və düymə', ['lab_tag_mode' => 'cheapest', 'lab_tag_text' => 'ƏN SƏRFƏLİ', 'lab_tag_color' => 'gold', 'lab_cta_mode' => 'on', 'lab_cta_text' => 'Sifariş et →', 'lab_effect' => 'shine']),
+        'yeni'     => $mk('Yeni servis', 'Yaşıl "YENİ" lenti və etiketi', ['lab_rib_text' => 'YENİ', 'lab_rib_color' => 'green', 'lab_tag_mode' => 'first', 'lab_tag_text' => 'YENİ', 'lab_tag_color' => 'green', 'lab_cta_mode' => 'on', 'lab_cta_text' => 'Sifariş et →']),
+        'populyar' => $mk('Ən çox satılan', 'İlk servisə ⭐ POPULYAR, nəbz vuran düymə', ['lab_chip_mode' => 'custom', 'lab_chip_text' => '⭐ TOP SEÇİM', 'lab_tag_mode' => 'first', 'lab_tag_text' => '⭐ POPULYAR', 'lab_tag_color' => 'gold', 'lab_cta_mode' => 'on', 'lab_cta_text' => 'Seç →', 'lab_effect' => 'pulse']),
+        'suretli'  => $mk('Sürətli başlayır', 'Mavi ⚡ nişanı və etiket', ['lab_chip_mode' => 'custom', 'lab_chip_text' => '⚡ SÜRƏTLİ BAŞLAYIR', 'lab_tag_mode' => 'first', 'lab_tag_text' => '⚡ SÜRƏTLİ', 'lab_tag_color' => 'blue', 'lab_cta_mode' => 'on', 'lab_cta_text' => 'Sifariş et →']),
+        'son'      => $mk('Son fürsət', 'Qırmızı lent, ⏰ nişanı, nəbz vuran düymə', ['lab_rib_text' => 'SON FÜRSƏT', 'lab_rib_color' => 'red', 'lab_chip_mode' => 'custom', 'lab_chip_text' => '⏰ SON GÜNLƏR', 'lab_tag_mode' => 'cheapest', 'lab_tag_text' => 'SON FÜRSƏT', 'lab_tag_color' => 'red', 'lab_cta_mode' => 'on', 'lab_cta_text' => 'İndi al →', 'lab_effect' => 'pulse']),
+        'hediyye'  => $mk('Hədiyyə', 'Bənövşəyi 🎁 lent, nişan və etiket', ['lab_rib_text' => 'HƏDİYYƏ', 'lab_rib_color' => 'purple', 'lab_chip_mode' => 'custom', 'lab_chip_text' => '🎁 HƏDİYYƏ', 'lab_tag_mode' => 'cheapest', 'lab_tag_text' => '🎁 HƏDİYYƏ', 'lab_tag_color' => 'purple', 'lab_cta_mode' => 'on', 'lab_cta_text' => 'Götür →']),
+        'premium'  => $mk('Premium', 'Qızıl 👑 etiket və 💎 nişan', ['lab_rib_text' => 'VIP', 'lab_rib_color' => 'gold', 'lab_chip_mode' => 'custom', 'lab_chip_text' => '💎 PREMİUM KEYFİYYƏT', 'lab_tag_mode' => 'first', 'lab_tag_text' => '👑 PREMİUM', 'lab_tag_color' => 'gold', 'lab_cta_mode' => 'on', 'lab_cta_text' => 'Sifariş et →', 'lab_effect' => 'shine']),
+        'sade'     => $mk('Sadə: yalnız düymə', 'Etiket yoxdur, yalnız "Sifariş et" düymələri', ['lab_tag_mode' => 'none', 'lab_chip_mode' => 'off', 'lab_cta_mode' => 'on', 'lab_cta_text' => 'Sifariş et →']),
+        'temiz'    => $mk('Heç nə (təmizlə)', 'Bütün etiketləri bağlayır', ['lab_tag_mode' => 'none', 'lab_chip_mode' => 'off', 'lab_cta_mode' => 'off']),
+    ];
 }
 
 /** Güvenli CSS değeri (renk / gradyan). Geçersizse ''. */

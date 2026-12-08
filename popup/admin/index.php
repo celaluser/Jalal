@@ -1,5 +1,5 @@
 <?php
-// IGFP-BUILD:13
+// IGFP-BUILD:14
 define('IGFP_ADMIN', true);
 /**
  * =============================================================
@@ -219,6 +219,7 @@ function form_data(array $p, bool $isAuto): array {
         'lab_chip_text'  => (string) ($p['labels']['chip']['text'] ?? ''),
         'lab_cta_mode'   => (string) ($p['labels']['cta']['mode'] ?? 'inherit'),
         'lab_cta_text'   => (string) ($p['labels']['cta']['text'] ?? ''),
+        'lab_effect'     => (string) ($p['labels']['effect'] ?? ''),
         'sc_hfrom'       => (string) ($sc['hours']['from'] ?? ''),
         'sc_hto'         => (string) ($sc['hours']['to'] ?? ''),
         'sc_days'        => array_map('strval', (array) ($sc['days'] ?? [])),

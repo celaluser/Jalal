@@ -1,5 +1,5 @@
 <?php if (!defined('IGFP_ADMIN')) { http_response_code(403); exit('Forbidden'); } ?>
-// IGFP-BUILD:13
+// IGFP-BUILD:14
 <style>
 :root{
   --bg:#0a0a11; --surface:#13131c; --surface2:#1a1a25; --surface3:#22222f;
@@ -309,6 +309,14 @@ body.mdl-open{overflow:hidden}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
 .grid2 > .card{margin-bottom:0}
 [hidden]{display:none!important}
+.labh{margin:18px 0 10px;font-size:14px}.labh small{font-weight:500;color:var(--muted);font-size:12px}
+.presetgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.preset{display:flex;flex-direction:column;gap:5px;text-align:left;border:1.5px solid var(--line2);background:var(--surface2,transparent);color:var(--tx);border-radius:14px;padding:8px 8px 11px;cursor:pointer;font:inherit}
+.preset img{width:100%;border-radius:9px;display:block}.preset b{font-size:13px;padding:2px 4px 0}.preset span{font-size:11.5px;color:var(--muted);line-height:1.35;padding:0 4px}
+.preset:hover{border-color:#8b5cf6}.preset.on{border-color:transparent;background:linear-gradient(var(--surface2,#1a1a25),var(--surface2,#1a1a25)) padding-box,var(--grad) border-box;border:2px solid transparent;box-shadow:0 0 0 2px rgba(139,92,246,.35)}
+.pclear{height:96px;border-radius:9px;border:1px dashed var(--line2);display:flex;align-items:center;justify-content:center;font-size:30px;color:var(--faint)}
+details.labmore{margin-top:18px;border:1px solid var(--line);border-radius:14px;padding:4px 14px}details.labmore summary{cursor:pointer;font-weight:650;font-size:13.5px;padding:12px 0}details.labmore summary small{font-weight:500;color:var(--muted)}
+
 .labintro{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px;align-items:start;margin-bottom:14px}
 .labintro img{width:100%;border-radius:12px;border:1px solid var(--line2);display:block}
 .leglist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px;font-size:13px;line-height:1.45}
