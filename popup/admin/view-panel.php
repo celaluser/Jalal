@@ -1,5 +1,5 @@
 <?php
-// IGFP-BUILD:12
+// IGFP-BUILD:13
 if (!defined('IGFP_ADMIN')) { http_response_code(403); exit('Forbidden'); }
 $c   = $cfg;
 $cl  = $cfg['client'];
@@ -76,31 +76,65 @@ function f_stil_rows(bool $interactive = true): void {
           </div>
 <?php }
 
-/** Etiketler: qış modu seçimi, kart etiketi, köşe lenti, başlık nişanı, "Sifariş et" düyməsi */
-function f_labels_rows(): void { ?>
-    <div class="row"><div class="lbl">Qış modu<small>Bu popup üçün qlobal qış ayarını izlə, zorla aç ya da bağla</small></div>
-      <select name="lab_winter"><option value="">Qlobal ayarı izlə</option><option value="on">Bu popup-da açıq</option><option value="off">Bu popup-da bağlı</option></select></div>
-    <div class="grp">Servis kartı etiketi</div>
-    <div class="row"><div class="lbl">Etiket<small>Servis kartının üstündə kiçik yazı (ƏN SƏRFƏLİ, YENİ…)</small></div>
-      <select name="lab_tag_mode" data-labsel="tag"><option value="inherit">Qış modunun ayarı</option><option value="none">Yoxdur</option><option value="cheapest">Ən ucuz servisə</option><option value="first">İlk servisə</option><option value="all">Hamısına</option><option value="ids">Seçdiyim servis ID-lərinə</option></select></div>
-    <div data-labbox="tag" hidden>
-      <div class="row"><div class="lbl">Etiket mətni<small>Hazır: ƏN SƏRFƏLİ · YENİ · POPULYAR · ENDİRİM · SON FÜRSƏT · SÜRƏTLİ · TOP</small></div>
-        <input type="text" name="lab_tag_text" maxlength="24" list="lab-presets" placeholder="ƏN SƏRFƏLİ"></div>
-      <div class="row"><div class="lbl">Etiket rəngi</div>
-        <select name="lab_tag_color"><option value="">Avtomatik</option><option value="red">Qırmızı</option><option value="gold">Qızıl</option><option value="green">Yaşıl</option><option value="blue">Mavi</option><option value="purple">Bənövşəyi</option><option value="dark">Tünd</option></select></div>
-      <div class="row" data-labids hidden><div class="lbl">Servis ID-ləri<small>Hər sətirdə: <code>ID | Etiket</code> (məsələn <code>4522 | YENİ</code>)</small></div>
-        <textarea name="lab_tag_ids" placeholder="4522 | YENİ&#10;4524 | POPULYAR"></textarea></div>
+/** Etiketler sekmesi: şəkilli izahat + canlı önizləmə + bir kliklə seçimlər */
+function f_labels_rows(): void {
+  $segs = function ($name, $opts) { echo '<div class="seg" data-for="' . $name . '">'; foreach ($opts as $v => $t) echo '<button type="button" data-v="' . $v . '">' . $t . '</button>'; echo '</div>'; };
+  $chips = function ($field, $list) { echo '<div class="chips2" data-fill="' . $field . '"><span class="cl">Hazır:</span>'; foreach ($list as $t) echo '<button type="button" data-t="' . htmlspecialchars($t, ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars($t, ENT_QUOTES, 'UTF-8') . '</button>'; echo '</div>'; };
+  $sw = function ($name) { $c = ['' => 'linear-gradient(135deg,#888,#ccc)', 'red' => '#ef4458', 'gold' => '#f5b83a', 'green' => '#22c55e', 'blue' => '#3b82f6', 'purple' => '#8b5cf6', 'dark' => '#374151']; $t = ['' => 'Avtomatik', 'red' => 'Qırmızı', 'gold' => 'Qızıl', 'green' => 'Yaşıl', 'blue' => 'Mavi', 'purple' => 'Bənövşəyi', 'dark' => 'Tünd'];
+    echo '<div class="swatches" data-for="' . $name . '"><span class="cl">Rəng:</span>'; foreach ($c as $k => $bg) echo '<button type="button" data-v="' . $k . '" title="' . $t[$k] . '" style="background:' . $bg . '"></button>'; echo '</div>'; };
+?>
+    <div class="labintro">
+      <img src="etiket-izah.jpg" alt="Etiketlərin popup-da yeri">
+      <ol class="leglist">
+        <li><b>1</b><span><strong>Künc lenti</strong> — popup-un sol yuxarı küncündə çəpəki lent. Məs: <em>YENİ</em>, <em>ENDİRİM</em>.</span></li>
+        <li><b>2</b><span><strong>Başlıq nişanı</strong> — kateqoriya adının yanındakı kiçik rəngli yazı. Məs: <em>🔥 ENDİRİM</em>.</span></li>
+        <li><b>3</b><span><strong>Kart etiketi</strong> — bir servisin üstündə kiçik yazı. Məs: <em>ƏN SƏRFƏLİ</em>, <em>YENİ</em>.</span></li>
+        <li><b>4</b><span><strong>"Sifariş et" düyməsi</strong> — hər servisin sağında. Seçilmiş kartda dolu, qalanlarda çərçivəli.</span></li>
+      </ol>
     </div>
-    <datalist id="lab-presets"><option value="ƏN SƏRFƏLİ"><option value="YENİ"><option value="POPULYAR"><option value="ENDİRİM"><option value="SON FÜRSƏT"><option value="SÜRƏTLİ"><option value="TOP"><option value="HƏDİYYƏ"></datalist>
-    <div class="grp">Popup üzərində</div>
-    <div class="row"><div class="lbl">Künc lenti<small>Sol yuxarı küncdə diaqonal lent (məsələn YENİ, ENDİRİM). Boş = yoxdur</small></div>
-      <div class="dual"><input type="text" name="lab_rib_text" maxlength="16" placeholder="ENDİRİM"><select name="lab_rib_color"><option value="">Avtomatik</option><option value="red">Qırmızı</option><option value="gold">Qızıl</option><option value="green">Yaşıl</option><option value="blue">Mavi</option><option value="purple">Bənövşəyi</option><option value="dark">Tünd</option></select></div></div>
-    <div class="row"><div class="lbl">Başlıq nişanı<small>Kateqoriya etiketinin yanındakı kampaniya nişanı</small></div>
-      <select name="lab_chip_mode" data-labsel="chip"><option value="inherit">Qış modunun ayarı</option><option value="off">Yoxdur</option><option value="custom">Öz mətnim</option></select></div>
-    <div data-labbox="chip" hidden><div class="row"><div class="lbl">Nişan mətni</div><input type="text" name="lab_chip_text" maxlength="30" placeholder="🔥 ENDİRİM"></div></div>
-    <div class="row"><div class="lbl">"Sifariş et" düyməsi<small>Hər servis kartının sağında düymə (servis popup-larında)</small></div>
-      <select name="lab_cta_mode" data-labsel="cta"><option value="inherit">Qış modunun ayarı</option><option value="off">Yoxdur</option><option value="on">Göstər</option></select></div>
-    <div data-labbox="cta" hidden><div class="row"><div class="lbl">Düymə mətni</div><input type="text" name="lab_cta_text" maxlength="22" placeholder="Sifariş et →"></div></div>
+
+    <div class="livepv labpv" style="position:sticky;top:0;z-index:6">
+      <div class="livepv-bar"><b>Necə görünəcək</b><span class="hint" style="margin:0">Nümunə servislərlə, seçdiyin hər şey anında görünür</span>
+        <span class="livepv-sw"><button type="button" class="btn sec sm on" data-pvw="100%">Kompüter</button><button type="button" class="btn sec sm" data-pvw="375px">Telefon</button></span></div>
+      <div class="livepv-box"><iframe data-labpv title="Önizləmə" sandbox="allow-scripts" style="height:340px"></iframe></div>
+    </div>
+
+    <div class="labsec"><h4>Qış modu <small>bu popup üçün</small></h4>
+      <p>Qış dizaynı (qar, qış rəngləri) üçün ümumi ayar "Qış modu" sekməsindədir. Burada yalnız bu popup üçün dəyişirsən.</p>
+      <select name="lab_winter" hidden><option value="">Qlobal</option><option value="on">on</option><option value="off">off</option></select>
+      <?php $segs('lab_winter', ['' => 'Ümumi ayarı izlə', 'on' => 'Bu popup-da aç', 'off' => 'Bu popup-da bağla']); ?></div>
+
+    <div class="labsec"><h4><b>1</b> Künc lenti</h4>
+      <p>Mətn yaz və ya hazır birini seç. Lent istəmirsənsə mətni sil.</p>
+      <div class="dual"><input type="text" name="lab_rib_text" maxlength="16" placeholder="məs: YENİ"></div>
+      <select name="lab_rib_color" hidden><option value=""></option><option value="red"></option><option value="gold"></option><option value="green"></option><option value="blue"></option><option value="purple"></option><option value="dark"></option></select>
+      <?php $chips('lab_rib_text', ['YENİ', 'ENDİRİM', 'TOP', 'HƏDİYYƏ', 'SON FÜRSƏT']); $sw('lab_rib_color'); ?></div>
+
+    <div class="labsec"><h4><b>2</b> Başlıq nişanı</h4>
+      <p>Kateqoriya adının yanındakı kiçik kampaniya yazısı.</p>
+      <select name="lab_chip_mode" data-labsel="chip" hidden><option value="inherit">i</option><option value="off">o</option><option value="custom">c</option></select>
+      <?php $segs('lab_chip_mode', ['inherit' => 'Qış modunun nişanı', 'off' => 'Göstərmə', 'custom' => 'Öz mətnim']); ?>
+      <div data-labbox="chip" hidden><input type="text" name="lab_chip_text" maxlength="30" placeholder="məs: 🔥 ENDİRİM">
+        <?php $chips('lab_chip_text', ['🔥 ENDİRİM', '❄ QIŞ KAMPANİYASI', '⚡ SÜRƏTLİ', '🎁 HƏDİYYƏ']); ?></div></div>
+
+    <div class="labsec"><h4><b>3</b> Kart etiketi <small>servis popup-ları üçün</small></h4>
+      <p>Hansı servisin üstündə kiçik yazı çıxsın? "Qış modunun ayarı": qış modu açıqdırsa ən ucuz servisə qoyulur, qapalıdırsa göstərilmir.</p>
+      <select name="lab_tag_mode" data-labsel="tag" hidden><option value="inherit">i</option><option value="none">n</option><option value="cheapest">c</option><option value="first">f</option><option value="all">a</option><option value="ids">d</option></select>
+      <?php $segs('lab_tag_mode', ['inherit' => 'Qış modunun ayarı', 'none' => 'Göstərmə', 'cheapest' => 'Ən ucuz servisə', 'first' => 'İlk servisə', 'all' => 'Hamısına', 'ids' => 'Seçdiyim ID-lərə']); ?>
+      <div data-labbox="tag" hidden>
+        <input type="text" name="lab_tag_text" maxlength="24" placeholder="məs: ƏN SƏRFƏLİ">
+        <?php $chips('lab_tag_text', ['ƏN SƏRFƏLİ', 'YENİ', 'POPULYAR', 'ENDİRİM', 'SON FÜRSƏT', 'SÜRƏTLİ', 'TOP']); ?>
+        <select name="lab_tag_color" hidden><option value=""></option><option value="red"></option><option value="gold"></option><option value="green"></option><option value="blue"></option><option value="purple"></option><option value="dark"></option></select>
+        <?php $sw('lab_tag_color'); ?>
+        <div data-labids hidden><p style="margin:10px 0 6px">Hər sətirdə bir servis: <code>ID | Etiket</code> (məs: <code>4522 | YENİ</code>). ID-ni servis kartında "ID 4522" kimi görürsən.</p>
+          <textarea name="lab_tag_ids" placeholder="4522 | YENİ&#10;4524 | POPULYAR"></textarea></div>
+      </div></div>
+
+    <div class="labsec"><h4><b>4</b> "Sifariş et" düyməsi <small>servis popup-ları üçün</small></h4>
+      <p>Hər servis kartının sağında düymə. Bütün kart onsuz da kliklənir, düymə yalnız çağırışı güclədir.</p>
+      <select name="lab_cta_mode" data-labsel="cta" hidden><option value="inherit">i</option><option value="off">o</option><option value="on">n</option></select>
+      <?php $segs('lab_cta_mode', ['inherit' => 'Qış modunun ayarı', 'off' => 'Göstərmə', 'on' => 'Göstər']); ?>
+      <div data-labbox="cta" hidden><input type="text" name="lab_cta_text" maxlength="22" placeholder="Sifariş et →"></div></div>
 <?php }
 
 function layout_svg(string $k): string {
@@ -1490,6 +1524,7 @@ var PDATA = {
     var trig = form.querySelector('select[data-trig]');
     var trow = form.querySelector('[data-trigrow]');
     if (trig && trow) trow.hidden = (trig.value !== 'scroll');
+    if (typeof labUI === 'function') labUI(form);
     form.querySelectorAll('[data-labsel]').forEach(function (sel) {
       var bx = form.querySelector('[data-labbox="' + sel.dataset.labsel + '"]'); if (!bx) return;
       var v = sel.value;
@@ -1553,12 +1588,13 @@ var PDATA = {
   });
 
   /* ---------- canlı önizleme (manuel popup "Stil" sekmesi + Düşük bakiye sekmesi) ---------- */
-  function bindLive(form, frame, visible) {
+  function bindLive(form, frame, visible, extra) {
     if (!form || !frame) return function () {};
     var t = null;
     function run() {
       if (!visible()) return;
-      fetch('preview-live.php', { method: 'POST', body: new FormData(form), credentials: 'same-origin' })
+      var fd = new FormData(form); if (extra) { Object.keys(extra).forEach(function (k) { fd.set(k, extra[k]); }); }
+      fetch('preview-live.php', { method: 'POST', body: fd, credentials: 'same-origin' })
         .then(function (r) { return r.text(); })
         .then(function (h) { frame.srcdoc = h; })
         .catch(function () {});
@@ -1582,7 +1618,7 @@ var PDATA = {
       var sec = mm.querySelector('[data-sec="stil"]'); return !mm.hidden && sec && !sec.hidden;
     });
     mm.querySelectorAll('.mdl-tabs button').forEach(function (b) { b.addEventListener('click', function () { if (b.dataset.s === 'stil') soonM(); }); });
-    bindDevice(mm, pvFrame);
+    bindDevice(mm.querySelector('[data-sec="stil"] .livepv'), pvFrame);
   }
 
   /* Düşük bakiye sekmesi */
@@ -1607,6 +1643,30 @@ var PDATA = {
   }
 
   /* ---------- şablonlarım: kullan / kaydet ---------- */
+
+
+  /* ---------- Etiketlər sekməsi: bir kliklə seçimlər + önizləmə ---------- */
+  function labUI(form) {
+    form.querySelectorAll('.seg, .swatches').forEach(function (g) {
+      var sel = form.querySelector('[name="' + g.dataset.for + '"]'); if (!sel) return;
+      g.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === sel.value); });
+    });
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('.seg button, .swatches button, .chips2 button'); if (!b) return;
+    var form = b.closest('form'); if (!form) return; e.preventDefault();
+    var ch = b.closest('.chips2');
+    if (ch) { var inp = form.querySelector('[name="' + ch.dataset.fill + '"]'); if (inp) { inp.value = b.dataset.t; inp.dispatchEvent(new Event('input', { bubbles: true })); } return; }
+    var g = b.closest('.seg, .swatches'), sel = form.querySelector('[name="' + g.dataset.for + '"]');
+    if (sel) { sel.value = b.dataset.v; sel.dispatchEvent(new Event('change', { bubbles: true })); labUI(form); }
+  });
+  ['m-manual', 'm-auto'].forEach(function (id) {
+    var m = document.getElementById(id); if (!m) return;
+    var f = m.querySelector('form'), fr = m.querySelector('[data-labpv]'); if (!f || !fr) return;
+    var soon = bindLive(f, fr, function () { var sec = m.querySelector('[data-sec="etiket"]'); return !m.hidden && sec && !sec.hidden; }, { pv_mode: 'labels' });
+    m.querySelectorAll('.mdl-tabs button').forEach(function (b) { b.addEventListener('click', function () { if (b.dataset.s === 'etiket') { labUI(f); soon(); } }); });
+    bindDevice(m.querySelector('.labpv'), fr);
+  });
 
   /* Qış modu sekmesi */
   var wf = document.getElementById('winform'), wfr = document.getElementById('winpv');

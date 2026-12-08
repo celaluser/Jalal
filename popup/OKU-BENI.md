@@ -222,3 +222,7 @@ içindədir**, saytın öz qarına toxunmur. Klassik pəncərə, alt panel, tam 
 - Künc lenti (sol yuxarıda diaqonal): YENİ, ENDİRİM…
 - Başlıq nişanı və kartlarda "Sifariş et →" düyməsi.
 - Popup-da "Qış modu": qlobal ayarı izlə / zorla aç / bağla.
+
+**Etiketlər sekməsi (yenilənmiş):** üstdə nömrələnmiş şəkil izahı (1 künc lenti, 2 başlıq nişanı, 3 kart etiketi,
+4 "Sifariş et" düyməsi), "Necə görünəcək" canlı önizləməsi (nümunə servislərlə) və bir kliklə seçilən düymələr,
+hazır mətnlər və rəng dairələri var.

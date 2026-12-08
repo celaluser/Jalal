@@ -1,4 +1,4 @@
-/* IGFP-BUILD:12 */
+/* IGFP-BUILD:13 */
 /* =============================================================
    ÇOKLU POPUP - SABLON DOSYASI
    popup-cron.php her calistiginda bu sablonu alir, POPUPS ve

@@ -1,6 +1,6 @@
 <?php
-// IGFP-BUILD:12
-define('IGFP_BUILD', 12);
+// IGFP-BUILD:13
+define('IGFP_BUILD', 13);
 /**
  * =============================================================
  *  POPUP ÇEKİRDEĞİ  —  ŞEMA v3

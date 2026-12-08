@@ -1,5 +1,5 @@
 <?php if (!defined('IGFP_ADMIN')) { http_response_code(403); exit('Forbidden'); } ?>
-// IGFP-BUILD:12
+// IGFP-BUILD:13
 <style>
 :root{
   --bg:#0a0a11; --surface:#13131c; --surface2:#1a1a25; --surface3:#22222f;
@@ -309,6 +309,22 @@ body.mdl-open{overflow:hidden}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
 .grid2 > .card{margin-bottom:0}
 [hidden]{display:none!important}
+.labintro{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px;align-items:start;margin-bottom:14px}
+.labintro img{width:100%;border-radius:12px;border:1px solid var(--line2);display:block}
+.leglist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px;font-size:13px;line-height:1.45}
+.leglist li{display:flex;gap:10px;align-items:flex-start}.leglist li b,.labsec h4 b{flex:none;width:22px;height:22px;border-radius:50%;background:#22c55e;color:#fff;font-size:12px;display:inline-flex;align-items:center;justify-content:center}
+.leglist em{color:var(--muted);font-style:normal;font-weight:600}
+@media(max-width:700px){.labintro{grid-template-columns:1fr}}
+.labsec{border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:12px 0;background:var(--surface2,transparent)}
+.labsec h4{margin:0 0 4px;font-size:14px;display:flex;align-items:center;gap:8px}.labsec h4 small{font-weight:500;color:var(--muted);font-size:12px}
+.labsec p{margin:0 0 10px;color:var(--muted);font-size:12.5px;line-height:1.5}
+.labsec input[type=text],.labsec textarea{width:100%;margin-top:10px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}.seg button{border:1px solid var(--line2);background:var(--surface3,#22222f);color:var(--tx);border-radius:999px;padding:8px 13px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
+.seg button:hover{border-color:#8b5cf6}.seg button.on{background:var(--grad);border-color:transparent;color:#fff}
+.chips2,.swatches{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px}.cl{font-size:12px;color:var(--muted);margin-right:2px}
+.chips2 button{border:1px dashed var(--line2);background:transparent;color:var(--tx);border-radius:8px;padding:5px 10px;font:inherit;font-size:12px;cursor:pointer}.chips2 button:hover{border-color:#8b5cf6;color:#c4b5fd}
+.swatches button{width:26px;height:26px;border-radius:50%;border:2px solid transparent;cursor:pointer;box-shadow:0 0 0 1px var(--line2)}.swatches button.on{border-color:#fff;box-shadow:0 0 0 2px #8b5cf6}
+
 .livepv{position:sticky;top:0;z-index:5;background:var(--surface,#13131c);box-shadow:0 -24px 0 var(--surface,#13131c);padding:0 0 12px;margin-bottom:4px;border-bottom:1px solid var(--line)}
 .livepv-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;font-size:13px}.livepv-sw{margin-left:auto;display:flex;gap:6px}
 .livepv-sw .btn.on{background:var(--line2);color:var(--tx)}

@@ -1,5 +1,5 @@
 <?php
-// IGFP-BUILD:12
+// IGFP-BUILD:13
 define('IGFP_ADMIN', true);
 /**
  * Panelde, kaydedilmemiş form durumunun canlı önizlemesi.
@@ -18,6 +18,10 @@ if (($_POST['pv_mode'] ?? '') === 'winter') {                  // Qış modu sek
         'chipOn' => isset($_POST['win_chip_on']), 'chipText' => $_POST['win_chip_text'] ?? '', 'ctaOn' => isset($_POST['win_cta_on']), 'ctaText' => $_POST['win_cta_text'] ?? '',
         'tagOn' => isset($_POST['win_tag_on']), 'tagText' => $_POST['win_tag_text'] ?? '',
     ]);
+} elseif (($_POST['pv_mode'] ?? '') === 'labels') {          // Etiketler sekmesi: örnek servis popup'ı + formdaki etiketler
+    $p = popup_sample_services_popup();
+    $p['labels'] = popup_labels_from_input($_POST);
+    $p['winter'] = in_array((string) ($_POST['lab_winter'] ?? ''), ['on', 'off'], true) ? $_POST['lab_winter'] : '';
 } else {
     $m = array_merge(popup_manual_default(), popup_manual_fields_from($_POST), ['id' => 'live', 'enabled' => true,
         'labels' => popup_labels_from_input($_POST), 'winter' => in_array((string) ($_POST['lab_winter'] ?? ''), ['on', 'off'], true) ? $_POST['lab_winter'] : '']);
@@ -39,7 +43,7 @@ $client = $cfgAll['client'];
 $client['enabled'] = true; $client['winter'] = $winCfg; $client['perfMode'] = false; $client['stats'] = ['enabled' => false, 'url' => '']; $client['killCheck'] = ['enabled' => false, 'url' => ''];
 $js = popup_embed_js((string) file_get_contents($tplFile), [$p], $client);
 ?><!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>html,body{margin:0;height:100%}body{background:linear-gradient(135deg,#2c3045,#14151c);font-family:system-ui}
+<style><?= in_array(($_POST['pv_mode'] ?? ''), ['labels', 'winter'], true) ? '@media(min-width:561px){html{zoom:.54}}' : '' ?>html,body{margin:0;height:100%}body{background:linear-gradient(135deg,#2c3045,#14151c);font-family:system-ui}
 .l{height:10px;background:#ffffff14;border-radius:5px;margin:14px 18px}</style></head><body>
 <div class="l" style="width:40%"></div><div class="l"></div><div class="l" style="width:70%"></div><div class="l" style="width:55%"></div>
 <script>window.PANEL_USER = {name: "Əli", balance: 0.5, loggedIn: true}; window.__IGFP_PREVIEW = 1; window.__IGFP_PREVIEW_PID = "live";</script>
