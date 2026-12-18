@@ -1,5 +1,5 @@
 <?php
-// IGFP-BUILD:14
+// IGFP-BUILD:15
 if (!defined('IGFP_ADMIN')) { http_response_code(403); exit('Forbidden'); }
 /**
  * İstatistik hesaplama yardımcıları.

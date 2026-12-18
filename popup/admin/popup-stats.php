@@ -1,5 +1,5 @@
 <?php
-// IGFP-BUILD:14
+// IGFP-BUILD:15
 define('IGFP_ADMIN', true);
 /** Panelde popup başına istatistik modalının içeriği (HTML parçası). Girişi olmayan açamaz. */
 require __DIR__ . '/auth.php';

@@ -1,5 +1,5 @@
 <?php
-// IGFP-BUILD:14
+// IGFP-BUILD:15
 /**
  * Kupon limiti sunucusu (çark, kazıma kartı ve limitli kuponlar).
  *
