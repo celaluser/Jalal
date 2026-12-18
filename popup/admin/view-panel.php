@@ -1,5 +1,5 @@
 <?php
-// IGFP-BUILD:15
+// IGFP-BUILD:16
 if (!defined('IGFP_ADMIN')) { http_response_code(403); exit('Forbidden'); }
 $c   = $cfg;
 $cl  = $cfg['client'];

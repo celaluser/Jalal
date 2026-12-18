@@ -1,13 +1,13 @@
 <?php
 define('IGFP_ADMIN', true);
-// IGFP-BUILD:15
+// IGFP-BUILD:16
 /**
  * Kurulum / sürüm kontrolü: hangi dosyalar güncel, hangileri eski? Bu dosya tek başına çalışır.
  * Adres: /popup/admin/surum.php  (giriş gerekir)
  */
 require __DIR__ . '/auth.php';
 if (!adm_logged_in()) { header('Location: ./'); exit; }
-const EXPECT = 15;
+const EXPECT = 16;
 function e($s) { return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8'); }
 
 $msg = '';

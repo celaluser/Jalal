@@ -1,5 +1,5 @@
 <?php
-// IGFP-BUILD:15
+// IGFP-BUILD:16
 define('IGFP_ADMIN', true);
 /**
  * Admin panelin sağındaki canlı önizleme çerçevesi.

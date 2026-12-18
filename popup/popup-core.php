@@ -1,6 +1,6 @@
 <?php
-// IGFP-BUILD:15
-define('IGFP_BUILD', 15);
+// IGFP-BUILD:16
+define('IGFP_BUILD', 16);
 /**
  * =============================================================
  *  POPUP ÇEKİRDEĞİ  —  ŞEMA v3
@@ -508,6 +508,56 @@ function popup_paths(): array {
     ];
 }
 
+/* ---------------- İSTATİSTİK DOSYALARI ----------------
+ * Sayaçlar aylık dosyalara yazılır (stats-YYYY-MM.json). Böylece her gösterimde
+ * sadece o ayın küçük dosyası açılıp yazılır; eski tek dosya (stats.json) varsa
+ * sadece okunur ve aylık verilerle birleştirilir. */
+function popup_stats_file(string $day): string {
+    return POPUP_DIR . '/stats-' . substr($day, 0, 7) . '.json';
+}
+
+/** İki sayaç ağacını toplayarak birleştirir (aynı gün iki dosyada da varsa). */
+function popup_stats_sum(array $a, array $b): array {
+    foreach ($b as $k => $v) {
+        if (!isset($a[$k])) { $a[$k] = $v; continue; }
+        if (is_array($v) && is_array($a[$k])) $a[$k] = popup_stats_sum($a[$k], $v);
+        elseif (is_numeric($v) && is_numeric($a[$k])) $a[$k] = $a[$k] + $v;
+    }
+    return $a;
+}
+
+/** Tüm istatistiği okur. $fromDay verilirse o tarihten önceki aylar hiç açılmaz. */
+function popup_stats_load(string $fromDay = ''): array {
+    $out = [];
+    $legacy = popup_paths()['stats'];
+    if (is_file($legacy)) {
+        $d = json_decode((string) @file_get_contents($legacy), true);
+        if (is_array($d)) $out = $d;
+    }
+    $fromM = $fromDay !== '' ? substr($fromDay, 0, 7) : '';
+    foreach ((array) glob(POPUP_DIR . '/stats-[0-9][0-9][0-9][0-9]-[0-9][0-9].json') as $f) {
+        $m = substr(basename($f), 6, 7);
+        if ($fromM !== '' && strcmp($m, $fromM) < 0) continue;
+        $d = json_decode((string) @file_get_contents($f), true);
+        if (!is_array($d)) continue;
+        foreach ($d as $day => $row) {
+            if (!is_array($row)) continue;
+            $out[$day] = isset($out[$day]) && is_array($out[$day]) ? popup_stats_sum($out[$day], $row) : $row;
+        }
+    }
+    if ($fromDay !== '') { foreach ($out as $day => $_r) { if (strcmp((string) $day, $fromDay) < 0) unset($out[$day]); } }
+    ksort($out);
+    return $out;
+}
+
+/** 14 aydan eski aylık dosyaları siler (yeni ay dosyası açılırken bir kez çalışır). */
+function popup_stats_prune(): void {
+    $keep = date('Y-m', strtotime('first day of -13 months'));
+    foreach ((array) glob(POPUP_DIR . '/stats-[0-9][0-9][0-9][0-9]-[0-9][0-9].json') as $f) {
+        if (strcmp(substr(basename($f), 6, 7), $keep) < 0) @unlink($f);
+    }
+}
+
 /* ---------------- YARDIMCILAR ---------------- */
 function popup_is_list(array $a): bool {
     $i = 0;
@@ -804,10 +854,15 @@ function popup_api(array $c, array $fields) {
  * Servis listesini TEK sefer çeker (tüm otomatik popuplar paylaşır).
  * @return array ['list'=>array] | ['err'=>string]
  */
-function popup_fetch_services(array $c): array {
+function popup_fetch_services(array $c, int $cacheAge = 0): array {
     if (trim((string) $c['api_url']) === '' || trim((string) $c['api_key']) === ''
         || strpos((string) $c['api_key'], 'BURAYA') !== false) {
         return ['err' => 'api_url / api_key ayarlanmamis (popup-config.php).'];
+    }
+    $cf = POPUP_DIR . '/.services-cache.json';   // kök .htaccess dışarıdan erişimi engeller
+    if ($cacheAge > 0 && is_file($cf) && (time() - (int) @filemtime($cf)) < $cacheAge) {
+        $list = json_decode((string) @file_get_contents($cf), true);
+        if (is_array($list) && isset($list[0])) return ['list' => $list, 'cached' => true];
     }
     $r = popup_api($c, ['key' => $c['api_key'], 'action' => 'services']);
     if (isset($r['err'])) return ['err' => $r['err']];
@@ -816,6 +871,7 @@ function popup_fetch_services(array $c): array {
     if (!is_array($list))      return ['err' => 'API JSON dondurmedi: ' . substr($r['body'], 0, 200)];
     if (isset($list['error'])) return ['err' => 'API hatasi: ' . (is_string($list['error']) ? $list['error'] : json_encode($list['error']))];
     if (!$list || !isset($list[0])) return ['err' => 'Servis listesi bos geldi.'];
+    popup_write_atomic($cf, json_encode($list, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     return ['list' => $list];
 }
 
@@ -1074,7 +1130,7 @@ function popup_autolast_write(array $byPid): void {
 /**
  * @return array ['ok'=>bool,'msg'=>string,'popups'=>array,'autos'=>array,'categories'=>array,'stale'=>bool]
  */
-function popup_assemble(array $c): array {
+function popup_assemble(array $c, int $cacheAge = 0): array {
     $popups = []; $notes = []; $cats = []; $autoPayloads = []; $stale = false;
 
     $activeAutos = [];
@@ -1083,7 +1139,7 @@ function popup_assemble(array $c): array {
     }
 
     if ($activeAutos) {
-        $fetch = popup_fetch_services($c);
+        $fetch = popup_fetch_services($c, $cacheAge);
 
         if (isset($fetch['list'])) {
             $built = [];
@@ -1251,7 +1307,11 @@ function popup_publish_empty(array $c, string $why): bool {
     return $ok;
 }
 
-function popup_run(): array {
+/**
+ * @param int $cacheAge >0 ise: servis listesi bu kadar saniyeden yeniyse API'ye tekrar gidilmez
+ *                      (panelde kaydet/aç-kapat hızlı olsun). Cron ve "Şimdi güncelle" her zaman taze çeker.
+ */
+function popup_run(int $cacheAge = 0): array {
     $c = popup_config();
 
     if (empty($c['enabled'])) {
@@ -1260,7 +1320,7 @@ function popup_run(): array {
         return ['ok' => false, 'msg' => 'Popup ana salteri kapali' . ($ok ? ' (embed.js boşaltıldı, sitede popup görünmez).' : '.'), 'categories' => []];
     }
 
-    $a = popup_assemble($c);
+    $a = popup_assemble($c, $cacheAge);
     if (!$a['ok']) {
         popup_log('HATA: ' . $a['msg']);
         if (empty($a['popups']) && popup_publish_empty($c, $a['msg'])) {

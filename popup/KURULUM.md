@@ -14,7 +14,7 @@ klasörüne **üzerine yaz**.
 
 **Bu dosyalara DOKUNMA** (sunucudakiler kalsın):
 `settings.json` · `stats.json` · `versions.json` · `popup-cron.log` ·
-`.admin-throttle.json` · `popup-config.php` · `.htaccess` dosyaların
+`.admin-throttle.json` · `popup-config.php` · `stats-YYYY-AA.json` · `.services-cache.json` · `.htaccess` dosyaların
 
 > `settings.ornek.json`'u yükleme — o sadece sıfırdan kurulum içindir.
 > `embed.js` ve `services.json` pakette yok; cron üretir, site kesintiye girmez.

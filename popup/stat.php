@@ -1,5 +1,5 @@
 <?php
-// IGFP-BUILD:15
+// IGFP-BUILD:16
 /**
  * Gösterim / tıklama / kapanma sayacı.
  *
@@ -55,8 +55,9 @@ $ms = isset($q['ms']) ? max(0, min(3600000, (int) $q['ms'])) : null; // açık k
 if ($sr === '') $sr = 'direct';
 if ($pg === '') $pg = '/';
 
-$file = popup_paths()['stats'];
 $day  = date('Y-m-d');
+$file = popup_stats_file($day);          // aylık dosya: stats-YYYY-MM.json
+if (!is_file($file)) popup_stats_prune();  // yeni ay: çok eski ayları temizle
 
 $fp = @fopen($file, 'c+');
 if (!$fp) { http_response_code(204); exit; }
@@ -83,6 +84,9 @@ if (flock($fp, LOCK_EX)) {
 
     /* --- popup bazında ayrıntı (popup'a özel istatistik sayfası için) --- */
     $pkey0 = $pp !== '' ? $pp : 'bilinmiyor';
+    if (!isset($d['p'][$pkey0]) && count($d['p']) >= 150) $pkey0 = $pp = 'bilinmiyor';   // sahte id seli dosyayı şişirmesin
+    if ($vr !== '' && !isset($d['v'][$vr]) && count($d['v']) >= 300) $vr = '';
+    if ($sv !== '' && !isset($d['svc'][$sv]) && count((array) ($d['svc'] ?? [])) >= 400) $sv = '';
     if (!isset($d['p'][$pkey0]) || !is_array($d['p'][$pkey0])) $d['p'][$pkey0] = ['view' => 0, 'click' => 0, 'svc' => []];
     $pe =& $d['p'][$pkey0];
     if ($ev === 'close') {
@@ -170,9 +174,6 @@ if (flock($fp, LOCK_EX)) {
         }
     }
     unset($d);
-
-    // 400 gün sakla (yaklaşık 13 ay)
-    if (count($data) > 400) { krsort($data); $data = array_slice($data, 0, 400, true); ksort($data); }
 
     ftruncate($fp, 0);
     rewind($fp);

@@ -1,5 +1,5 @@
 <?php
-// IGFP-BUILD:15
+// IGFP-BUILD:16
 define('IGFP_ADMIN', true);
 /**
  * =============================================================
@@ -346,7 +346,7 @@ if ($action === 'newpass') {
 /* --- elle güncelle --- */
 if ($action === 'run') {
     if (function_exists('opcache_reset')) { @opcache_reset(); }   // eski PHP kodu önbellekte kalmasın
-    $res = popup_run();
+    $res = popup_run();   // "Şimdi güncelle": her zaman API'den taze çek
     $runCats = $res['categories'] ?? [];
     $msg = ($res['ok'] ? 'Güncellendi — ' : 'Hata: ') . $res['msg'];
     $msgType = $res['ok'] ? 'ok' : 'err';
@@ -368,7 +368,7 @@ if ($action === 'restore') {
     $tab = 'bakim';
     $ts = (int) pv('ts');
     if (popup_backup_restore($ts)) {
-        $res = popup_run();
+        $res = popup_run(600);
         $msg = 'Yedek geri yüklendi (' . date('d.m.Y H:i', $ts) . '). ' . ($res['ok'] ? 'embed.js yenilendi.' : $res['msg']);
         $msgType = $res['ok'] ? 'ok' : 'err';
     } else {
@@ -416,7 +416,7 @@ if ($action === 'save') {
     if (!popup_settings_save($s, 'global ayarlar')) {
         $msg = 'settings.json yazılamadı — popup klasörünün izni 755 mi?'; $msgType = 'err';
     } else {
-        $res = popup_run();
+        $res = popup_run(600);
         $runCats = $res['categories'] ?? [];
         $msg = 'Kaydedildi. ' . ($res['ok'] ? 'embed.js yenilendi — ' . $res['msg'] : 'AMA: ' . $res['msg']);
         $msgType = $res['ok'] ? 'ok' : 'err';
@@ -457,7 +457,7 @@ if ($action === 'auto_save') {
     if (!popup_settings_save(['autos' => array_values($autos)], ($found ? 'otomatik güncelle: ' : 'otomatik ekle: ') . $entry['name'])) {
         $msg = 'Kaydedilemedi — settings.json izni?'; $msgType = 'err';
     } else {
-        $res = popup_run();
+        $res = popup_run(600);
         $runCats = $res['categories'] ?? [];
         $msg = ($found ? 'Otomatik popup güncellendi. ' : 'Otomatik popup eklendi. ') . ($res['ok'] ? 'embed.js yenilendi.' : 'AMA: ' . $res['msg']);
         $msgType = $res['ok'] ? 'ok' : 'err';
@@ -477,7 +477,7 @@ if ($action === 'auto_del' || $action === 'auto_toggle') {
         $note = 'otomatik aç/kapa: ' . $pid;
     }
     popup_settings_save(['autos' => array_values($autos)], $note);
-    $res = popup_run();
+    $res = popup_run(600);
     $msg = ($action === 'auto_del' ? 'Otomatik popup silindi. ' : 'Durum değişti. ') . ($res['ok'] ? 'embed.js yenilendi.' : $res['msg']);
     $msgType = $res['ok'] ? 'ok' : 'err';
     $cfg = popup_config();
@@ -495,7 +495,7 @@ if ($action === 'order_save') {
     foreach ($autos as $i => $a) { if (isset($pri['a:' . ($a['id'] ?? '')])) $autos[$i]['priority'] = $pri['a:' . $a['id']]; }
     foreach ($pops as $i => $m) { if (isset($pri['m:' . ($m['id'] ?? '')])) $pops[$i]['priority'] = $pri['m:' . $m['id']]; }
     popup_settings_save(['autos' => array_values($autos), 'popups' => array_values($pops)], 'katman sırası');
-    $res = popup_run();
+    $res = popup_run(600);
     $msg = 'Katman sırası kaydedildi. ' . ($res['ok'] ? 'embed.js yenilendi.' : $res['msg']);
     $msgType = $res['ok'] ? 'ok' : 'err';
     $cfg = popup_config();
@@ -532,7 +532,7 @@ if ($action === 'lowbal_save') {
         $ok = popup_settings_save(['popups' => array_values($pops)], 'düşük bakiye uyarısı ' . ($entry['enabled'] ? 'açık' : 'kapalı'));
         if (!$ok) { $msg = 'Kaydedilemedi — settings.json izni?'; $msgType = 'err'; }
         else {
-            $res = popup_run();
+            $res = popup_run(600);
             $msg = 'Düşük bakiye uyarısı ' . ($entry['enabled'] ? 'AÇIK' : 'KAPALI') . '. ' . ($res['ok'] ? 'embed.js yenilendi.' : 'AMA: ' . $res['msg']);
             $msgType = $res['ok'] ? 'ok' : 'err';
         }
@@ -553,7 +553,7 @@ if ($action === 'winter_save') {
     if (!popup_settings_save(['winter' => $w], 'qış modu ' . ($w['enabled'] ? 'açık (' . $w['design'] . ')' : 'kapalı'))) {
         $msg = 'Kaydedilemedi — settings.json izni?'; $msgType = 'err';
     } else {
-        $res = popup_run();
+        $res = popup_run(600);
         $msg = 'Qış modu ' . ($w['enabled'] ? 'AÇIQ' : 'BAĞLI') . '. ' . ($res['ok'] ? 'embed.js yenilendi.' : 'AMA: ' . $res['msg']);
         $msgType = $res['ok'] ? 'ok' : 'err';
         $cfg = popup_config();
@@ -577,7 +577,7 @@ if ($action === 'archive' || $action === 'unarchive') {
     if (!$found) { $msg = 'Popup bulunamadı.'; $msgType = 'err'; }
     else {
         popup_settings_save([$key => array_values($list)], ($action === 'archive' ? 'arşivle: ' : 'arşivden çıkar: ') . $nm);
-        $res = popup_run();
+        $res = popup_run(600);
         $msg = '"' . $nm . '" ' . ($action === 'archive' ? 'arşive taşındı, yayından kalktı.' : ($pubNow ? 'arşivden çıkarıldı ve yayına alındı.' : 'arşivden çıkarıldı (kapalı).')) . ' ' . ($res['ok'] ? 'embed.js yenilendi.' : $res['msg']);
         $msgType = $res['ok'] ? 'ok' : 'err';
         $cfg = popup_config();
@@ -669,7 +669,7 @@ if ($action === 'popup_save') {
         if (!popup_settings_save(['popups' => array_values($pops)], ($found ? 'manuel güncelle: ' : 'manuel ekle: ') . $entry['name'])) {
             $msg = 'Kaydedilemedi — settings.json izni?'; $msgType = 'err';
         } else {
-            $res = popup_run();
+            $res = popup_run(600);
             $msg = ($found ? 'Popup güncellendi. ' : 'Popup eklendi. ') . ($res['ok'] ? 'embed.js yenilendi.' : 'AMA: ' . $res['msg']);
             $msgType = $res['ok'] ? 'ok' : 'err';
         }
@@ -689,7 +689,7 @@ if ($action === 'popup_del' || $action === 'popup_toggle') {
         $note = 'manuel aç/kapa: ' . $pid;
     }
     popup_settings_save(['popups' => array_values($pops)], $note);
-    $res = popup_run();
+    $res = popup_run(600);
     $msg = ($action === 'popup_del' ? 'Popup silindi. ' : 'Durum değişti. ') . ($res['ok'] ? 'embed.js yenilendi.' : $res['msg']);
     $msgType = $res['ok'] ? 'ok' : 'err';
     $cfg = popup_config();
@@ -719,7 +719,7 @@ if (is_file($paths['log'])) {
     $lines = preg_split('/\r\n|\n/', (string) @file_get_contents($paths['log']));
     $logTail = array_slice(array_filter($lines), -12);
 }
-$stats = is_file($paths['stats']) ? json_decode((string) @file_get_contents($paths['stats']), true) : [];
+$stats = popup_stats_load(date('Y-m-d', strtotime('-400 days')));
 if (!is_array($stats)) $stats = [];
 ksort($stats);
 

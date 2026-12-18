@@ -1,4 +1,4 @@
-/* IGFP-BUILD:15 */
+/* IGFP-BUILD:16 */
 /* =============================================================
    ÇOKLU POPUP - SABLON DOSYASI
    popup-cron.php her calistiginda bu sablonu alir, POPUPS ve
@@ -441,7 +441,6 @@
     if (NONMODAL[l]) css += ".igfp-ov." + pk(p) + "{background:none;-webkit-backdrop-filter:none;backdrop-filter:none;pointer-events:none;padding:0;overflow:visible}"
       + c + ".igfp-frame{pointer-events:auto}" + c + ".igfp-foot{display:none}";
     if (KEEP[l]) css += c + ".igfp-foot{display:none}";
-    var tr = ".igfp-frame{transition:transform .34s cubic-bezier(.2,.9,.3,1),opacity .34s ease}";
     switch (l) {
       case "sheet":
         css += ".igfp-ov." + pk(p) + "{align-items:flex-end;padding:0}"
@@ -864,7 +863,7 @@
       else { var inn = ov.querySelector(".igfp-in"); if (inn) inn.insertBefore(ch, inn.firstChild); }
     }
     /* kose lenti */
-    if (L.ribbon) {
+    if (L.ribbon && !NONMODAL[p.layout || ""]) {
       var rc = L.ribbon.color || defColor, rb = mkEl("wrib");
       rb.textContent = L.ribbon.text; rb.style.background = "linear-gradient(135deg," + (LCOL[rc] || LCOL.red)[0] + "," + (LCOL[rc] || LCOL.red)[1] + ")"; rb.style.color = (LCOL[rc] || LCOL.red)[2];
       clip.appendChild(rb); ov.classList.add("wl-rib");
@@ -1177,9 +1176,9 @@
     });
   }
 
-  var shownAt = 0, shownPid = "", shownV = "";
+  var shownAt = 0, shownPid = "", shownV = "", prevOv = null;
   function show(p, auto) {
-    if (!NONMODAL[p.layout || ""]) document.body.style.overflow = "hidden";
+    if (!NONMODAL[p.layout || ""] && prevOv === null) { prevOv = document.body.style.overflow; document.body.style.overflow = "hidden"; }
     requestAnimationFrame(function () { ov && ov.classList.add("igfp-on"); });
     if (auto) {
       recordShow(p.pid);
@@ -1203,7 +1202,7 @@
       shownAt = 0; shownPid = ""; shownV = "";
     }
     ov.classList.remove("igfp-on");
-    document.body.style.overflow = "";
+    if (prevOv !== null) { document.body.style.overflow = prevOv; prevOv = null; }
     var el = ov; ov = null;
     var cb = onClose; onClose = null;
     setTimeout(function () { el.remove(); if (cb) cb(); }, 320);

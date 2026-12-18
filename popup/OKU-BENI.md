@@ -26,7 +26,8 @@ Bu pakette **kasıtlı olarak bulunmayan** dosyalar:
 
 `settings.json` · `stats.json` · `versions.json` · `popup-cron.log` ·
 `.admin-throttle.json` · `embed.js` · `services.json` · `popup-config.php` ·
-`kill.json` · `audit.json` · `settings-history.json` · `auto-last.json` · `coupons.json`
+`kill.json` · `audit.json` · `settings-history.json` · `auto-last.json` · `coupons.json` ·
+`stats-YYYY-AA.json` (aylık istatistik) · `.services-cache.json`
 
 Bunlar senin verilerin. Pakette olmadıkları için extract sırasında
 **üzerlerine yazılamaz.** Ayarların, istatistiklerin ve API anahtarın olduğu gibi kalır.
@@ -231,3 +232,21 @@ hazır mətnlər və rəng dairələri var.
 (Endirim günü, Ən sərfəli, Yeni servis, Ən çox satılan, Sürətli başlayır, Son fürsət, Hədiyyə, Premium, Sadə, Təmizlə).
 Birinə klik edəndə hamısı doldurulur. Hər şeyi öz əlinlə ayarlamaq üçün "Hər şeyi özüm ayarlamaq istəyirəm" bölməsini aç.
 Yeni: **Effekt** (Parıltı / Nəbz) — "Sifariş et" düyməsi və etiket üçün.
+
+## v16 — hata taraması ve hızlandırma
+
+- **İstatistik aylık dosyalara bölündü** (`stats-2026-12.json` gibi). Önceden her
+  gösterimde tüm geçmiş (aylarca veri) tek dosyada okunup yeniden yazılıyordu; artık
+  sadece o ayın küçük dosyası yazılır. Eski `stats.json` silinmez, okunur ve
+  birleştirilir — eski istatistiklerin kaybolmaz. 14 aydan eski aylar kendiliğinden silinir.
+- **Sahte istek koruması:** stat.php'ye rastgele popup/servis id'leri gönderilerek
+  dosyanın şişirilmesi engellendi (günlük anahtar sınırı).
+- **Panelde kaydet / aç-kapat hızlandı:** servis listesi 10 dakika önbellekte tutulur
+  (`.services-cache.json`), her kayıtta API'ye tekrar gidilmez. Cron ve
+  **"Şimdi güncelle"** her zaman taze veri çeker.
+- **Düzeltme:** popup kapanınca sitenin kendi `body` kaydırma ayarı geri yüklenir
+  (önceden boşaltılıyordu — sitenin menüsü kaydırmayı kilitlediyse bozulabilirdi).
+- **Düzeltme:** köşe lenti (ribbon) üst şerit / alt şerit / yüzen buton
+  düzenlerinde artık çıkmaz (dar alanda taşıyordu).
+- Tüm panel sekmeleri, modallar ve işlemler PHP uyarısı (Warning/Notice/Deprecated)
+  için tarandı: temiz. Panel ve site JS'i lint'ten geçti: hata yok.

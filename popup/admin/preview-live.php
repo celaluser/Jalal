@@ -1,5 +1,5 @@
 <?php
-// IGFP-BUILD:15
+// IGFP-BUILD:16
 define('IGFP_ADMIN', true);
 /**
  * Panelde, kaydedilmemiş form durumunun canlı önizlemesi.
