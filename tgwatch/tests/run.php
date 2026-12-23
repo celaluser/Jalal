@@ -641,6 +641,41 @@ test('benzer örnekler ortak kelimeye göre sıralanır', function () {
     eq('Instagram İzləyici | Azalma olmaz', $s[0]['az']);
 });
 
+test('kaymış parça çifti öğrenilmez: "No Refill" ↔ "Sürətli 🚀", "Day 10K 🚀" ↔ "🚀"', function () {
+    [$db] = env();
+    $m = new TgWatch\Memory($db);
+    // Azerice adda "No Refill" parçası atılmış, geri kalanlar bir sola kaymış (parça sayısı yine aynı)
+    $m->learn('service', 'Kick Followers | Non Drop | No Refill ⚠️ | Instant Start | Day 10K 🚀', 'Kick Takipçi | Azalma olmaz | Sürətli 🚀 ⚠️ | Sürətli | 🚀', 'manual');
+    eq(null, $m->lookupSegment('No Refill ⚠️'));
+    eq(null, $m->lookupSegment('Day 10K 🚀'));
+    eq('Azalma olmaz', $m->lookupSegment('Non Drop'));
+    // ters anlam: "No Refill" ↔ "Qarantili"
+    $m->learn('service', 'TikTok Likes | No Refill', 'TikTok Bəyəni | Qarantili', 'manual');
+    eq(null, $m->lookupSegment('No Refill'));
+    $m->learn('service', 'TikTok Views | Superinstant', 'TikTok Baxış | Çox Yavaş', 'manual');
+    eq(null, $m->lookupSegment('Superinstant'), 'hız tersine dönmez');
+    // doğru çift öğrenilir
+    $m->learn('service', 'TikTok Saves | No Refill', 'TikTok Yadda Saxla | Qarantisiz', 'manual');
+    eq('Qarantisiz', $m->lookupSegment('No Refill'));
+});
+test('eski sürümün öğrendiği kaymış çiftler okunurken atlanır', function () {
+    [$db] = env();
+    $db->run("INSERT INTO tm_segments(en_norm, az, n) VALUES('no refill', 'Sürətli 🚀', 73), ('no refill', 'Qarantili', 65), ('cancel enable', 'Bərpa Butonu Aktif', 18), ('cancel enable', 'Ləğv Butonu Aktif', 9)");
+    $m = new TgWatch\Memory($db);
+    eq(null, $m->lookupSegment('No Refill'));
+    eq('Ləğv Butonu Aktif', $m->lookupSegment('Cancel Enable'));
+});
+test('ters anlamlı tam ad kullanılmaz; ad parça parça çevrilir', function () {
+    [$db] = env();
+    $e = new TgWatch\Engine($db, Dictionary::defaults());
+    $e->memory()->learn('service', 'Telegram Members | Low Drop | No Refill', 'Telegram Abunə | Az azalma | Qarantili', 'panel');
+    eq('Telegram Abunə | Az azalma | Qarantisiz', $e->translate('Telegram Members | Low Drop | No Refill')['text']);
+    ok(TgWatch\Memory::contradicts('X | 30 Days Refill', 'X | Qarantisiz'));
+    ok(!TgWatch\Memory::contradicts('X | No Refill', 'X | Qarantisiz'));
+    ok(!TgWatch\Memory::contradicts('X | NR ⚠️', 'X | ⚠️'), 'qaranti sözü atılmışsa ters sayılmaz');
+    ok(TgWatch\Memory::contradicts('X | NR ⚠️', 'X | 30 Gün Qarantili ♻️'));
+});
+
 echo "Motor (Engine)\n";
 test('tam ad bankada → "bank"; parçalı → "mixed"; hiç → "rules"', function () {
     [$db] = env();

@@ -24,6 +24,78 @@ final class Memory
     {
     }
 
+    /*
+     * Anlam denetimi. Parça eşleşmesi " | " sırasıyla öğrenilir; Azerice adda bir parça silinmiş ya da yer değiştirmişse
+     * "No Refill" ↔ "Sürətli 🚀", "Day 10K 🚀" ↔ "🚀" gibi kaymış çiftler oluşur. Bunlar öğrenilmez ve kullanılmaz.
+     */
+    private const REFILL_NEG_EN = '/(?<![\p{L}])(?:no|non|without|zero)[\s\-]*(?:refill|refil|guarantee[d]?|garanti)(?![\p{L}])|refill\s*:\s*(?:no|none)(?![\p{L}])|(?<![\p{L}])nr(?![\p{L}])|garantisiz|telafisiz/iu';
+    private const REFILL_EN = '/refill|refil|guarantee|garanti|telafi|♻|(?<![\p{L}\p{N}])r\d+(?![\p{L}\p{N}])/iu';
+    private const REFILL_NEG_AZ = '/qarantisiz|zəmanətsiz|garantisiz/iu';
+    private const REFILL_AZ = '/qaranti|zəmanət|garanti|♻|bərpa/iu';
+    private const DROP_EN = '/drop|düş/iu';
+    private const DROP_AZ = '/azal|düş/iu';
+    private const CANCEL_EN = '/cancel|iptal/iu';
+    private const CANCEL_AZ = '/ləğv|iptal/iu';
+    private const SLOW_EN = '/slow|yavaş/iu';
+    private const SLOW_AZ = '/yavaş/iu';
+
+    /** Qaranti durumu: 'neg' (qarantisiz), 'pos' (qarantili), '' (söz yok). */
+    private static function refillState(string $s, string $neg, string $pos): string
+    {
+        $rest = preg_replace($neg, ' ', $s) ?? $s;
+        $isNeg = $rest !== $s;
+        $isPos = (bool)preg_match($pos, $rest);
+        if ($isNeg && !$isPos) {
+            return 'neg';
+        }
+        if ($isPos && !$isNeg) {
+            return 'pos';
+        }
+        return $isNeg ? 'mix' : '';
+    }
+
+    /** Tam ad için: Azerice ad İngilizcenin tersini söylüyor mu ("No Refill" → "Qarantili" ya da tersi). */
+    public static function contradicts(string $en, string $az): bool
+    {
+        $e = self::refillState($en, self::REFILL_NEG_EN, self::REFILL_EN);
+        $a = self::refillState($az, self::REFILL_NEG_AZ, self::REFILL_AZ);
+        return ($e === 'neg' && $a === 'pos') || ($e === 'pos' && $a === 'neg');
+    }
+
+    /** Parça çifti aynı şeyi mi anlatıyor: sayılar aynı, qaranti/azalma/ləğv/yavaş anlamı iki tarafta da aynı. */
+    public static function segmentFits(string $en, string $az): bool
+    {
+        $nums = static function (string $s): array {
+            preg_match_all('/#\d+/u', $s, $ph);
+            preg_match_all('/\d+/u', preg_replace('/#\d+/u', ' ', $s) ?? $s, $n);
+            $a = $ph[0];
+            sort($a);
+            $b = $n[0];
+            sort($b);
+            return [$a, $b];
+        };
+        if ($nums($en) !== $nums($az)) {
+            return false;
+        }
+        $re = self::refillState($en, self::REFILL_NEG_EN, self::REFILL_EN);
+        $ra = self::refillState($az, self::REFILL_NEG_AZ, self::REFILL_AZ);
+        if ($re !== $ra) {
+            // Tek istisna: qaranti sözü Azericede bilerek atılmış ve parça başka ortak kelimeyle bağlı
+            // ("Instagram Garantili Takipçi" ↔ "Instagram İzləyici"). "No Refill" ↔ "Sürətli 🚀" bağlı değil.
+            $words = static fn(string $s): array => array_flip(preg_split('/[^\p{L}]+/u', mb_strtolower($s), -1, PREG_SPLIT_NO_EMPTY) ?: []);
+            if (!($re === 'pos' && $ra === '' && array_intersect_key($words($en), $words($az)))) {
+                return false;
+            }
+        }
+        if ((bool)preg_match(self::DROP_EN, $en) !== (bool)preg_match(self::DROP_AZ, $az)) {
+            return false;
+        }
+        if ((bool)preg_match(self::SLOW_EN, $en) !== (bool)preg_match(self::SLOW_AZ, $az)) {
+            return false; // "Superinstant" ↔ "Çox Yavaş"
+        }
+        return (bool)preg_match(self::CANCEL_EN, $en) === (bool)preg_match(self::CANCEL_AZ, $az);
+    }
+
     public static function norm(string $s): string
     {
         $s = Normalizer::text($s);
@@ -124,6 +196,9 @@ final class Memory
                 [$te, $ta] = self::templatePair($ve, $va);
                 if ($te === '' || $ta === '' || $te === mb_strtolower($ta)) {
                     continue; // değişmeyen parça (ör. "♻️") öğrenmeye değmez
+                }
+                if (!self::segmentFits($te, $ta)) {
+                    continue; // kaymış çift: "No Refill" ↔ "Sürətli 🚀"
                 }
                 $this->db->run('INSERT INTO tm_segments(en_norm, az, n) VALUES(?,?,?) ON CONFLICT(en_norm, az) DO UPDATE SET n = n + excluded.n', [$te, $ta, $weight]);
                 $n++;
@@ -320,9 +395,15 @@ final class Memory
     /** Tam ad için bankadaki en güvenilir karşılık. */
     public function lookup(string $kind, string $en): ?string
     {
-        $row = $this->db->one("SELECT az FROM tm WHERE kind = ? AND en_norm = ? AND status = 'ok'
-            ORDER BY CASE origin WHEN 'manual' THEN 4 WHEN 'approved' THEN 3 WHEN 'panel' THEN 3 WHEN 'confirmed' THEN 2 ELSE 1 END DESC, updated_at DESC LIMIT 1", [$kind, self::norm($en)]);
-        return $row['az'] ?? null;
+        $rows = $this->db->all("SELECT az FROM tm WHERE kind = ? AND en_norm = ? AND status = 'ok'
+            ORDER BY CASE origin WHEN 'manual' THEN 4 WHEN 'approved' THEN 3 WHEN 'panel' THEN 3 WHEN 'confirmed' THEN 2 ELSE 1 END DESC, updated_at DESC LIMIT 10", [$kind, self::norm($en)]);
+        foreach ($rows as $r) {
+            // Ters anlamlı kayıt ("No Refill" → "Qarantili") kullanılmaz; ad parça parça çevrilir.
+            if ($kind === 'desc' || !self::contradicts($en, (string)$r['az'])) {
+                return $r['az'];
+            }
+        }
+        return null;
     }
 
     private function segmentMap(): array
@@ -331,6 +412,9 @@ final class Memory
             $this->segments = [];
             $best = [];
             foreach ($this->db->all('SELECT en_norm, az, n FROM tm_segments') as $r) {
+                if (!self::segmentFits((string)$r['en_norm'], (string)$r['az'])) {
+                    continue; // eski sürümlerin öğrendiği kaymış çiftler
+                }
                 if (!isset($best[$r['en_norm']]) || $r['n'] > $best[$r['en_norm']]) {
                     $best[$r['en_norm']] = $r['n'];
                     $this->segments[$r['en_norm']] = $r['az'];
@@ -393,7 +477,7 @@ final class Memory
         foreach ($this->db->all("SELECT en, az, origin FROM tm WHERE kind = 'service' AND status = 'ok' ORDER BY id DESC LIMIT 3000") as $r) {
             $w = self::words($r['en']);
             $common = count(array_intersect_key($words, $w));
-            if ($common === 0) {
+            if ($common === 0 || self::contradicts($r['en'], $r['az'])) {
                 continue;
             }
             $score = $common / (count($words) + count($w) - $common) + 0.02 * (self::ORIGIN_RANK[$r['origin']] ?? 1);

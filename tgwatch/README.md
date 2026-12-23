@@ -228,6 +228,8 @@ Tasarım Apple'ın arayüz ilkelerini (HIG) izler. Sistem yazı tipi kullanılı
 2. Yoksa ad ` | ` ile parçalara bölünür. Her parça bankadaki parçalarda aranır. Sayılar şablona çevrildiği için "30 Days Refill" bir kez öğrenilince "60 Days Refill" de çevrilir. "Threads Followers" öğrenilince "Kick Followers" da çevrilir ("Kısmen bankadan").
 3. Bankada olmayan parçalar kurallar ve sözlükle çevrilir ("Kurallarla").
 
+**Anlam denetimi (1.17.0 / 1.13.1):** Parçalar ` | ` sırasıyla öğrenilir. Azerice adda bir parça atılmış ya da yer değiştirmişse eski sürümler kaymış çiftler öğreniyordu ("No Refill" ↔ "Sürətli 🚀" ya da "Qarantili", "Day 10K 🚀" ↔ "🚀"). Artık bir parça çifti yalnızca iki tarafta sayılar aynıysa ve qaranti (qarantili/qarantisiz), azalma, ləğv ve yavaş anlamı aynıysa öğrenilir ve kullanılır. Bankadaki eski kaymış çiftler silinmez, okunurken atlanır. İngilizcesi "No Refill" iken Azericesi "Qarantili" olan (ya da tersi) tam ad kaydı da kullanılmaz: ad parça parça çevrilir.
+
 Bankayı doldurmak için:
 - **Kaynaklar:** Kendi panelini (Azerice adlar) ve sağlayıcıları (İngilizce adlar) API adresi ve anahtarıyla ekle. Standart SMM API kullanılır (`action=services`, ör. `https://panel.com/api/v2`).
 - **Eşleştirme:** Kendi servislerini sağlayıcı servisleriyle eşleştirir. Kullandığı sinyaller: aynı min/max, aynı platform, addaki sayılar, iade/iptal özellikleri ve fiyat. Fiyat formülünü (kâr yüzdesi, sabit kâr, kur) kesin eşleşmelerden kendisi bulur ve sayfada gösterir. Emin olamadığı eşleşmeleri "kontrol bekleyen" listesine koyar; Doğru/Yanlış ile karar verirsin, reddettiğin bir daha önerilmez.
