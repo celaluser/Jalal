@@ -32,6 +32,8 @@ final class Memory
     private const REFILL_EN = '/refill|refil|guarantee|garanti|telafi|♻|(?<![\p{L}\p{N}])r\d+(?![\p{L}\p{N}])/iu';
     private const REFILL_NEG_AZ = '/qarantisiz|zəmanətsiz|garantisiz/iu';
     private const REFILL_AZ = '/qaranti|zəmanət|garanti|♻|bərpa/iu';
+    private const REFILL_WORD_EN = '/refill|refil|guarantee|garanti|telafi|(?<![\p{L}\p{N}])r\d+(?![\p{L}\p{N}])/iu';
+    private const REFILL_WORD_AZ = '/qaranti|zəmanət|garanti/iu';
     private const DROP_EN = '/drop|düş/iu';
     private const DROP_AZ = '/azal|düş/iu';
     private const CANCEL_EN = '/cancel|iptal/iu';
@@ -62,6 +64,15 @@ final class Memory
         return ($e === 'neg' && $a === 'pos') || ($e === 'pos' && $a === 'neg');
     }
 
+    /** Tam ad için: İngilizcede qaranti sözü var ama Azericede yalnız "♻️" kalmış ya da hiç yok ("30 Days Refill" → "30 Gün ♻️"). */
+    public static function dropsRefillWord(string $en, string $az): bool
+    {
+        if (self::refillState($en, self::REFILL_NEG_EN, self::REFILL_EN) !== 'pos' || !preg_match(self::REFILL_WORD_EN, $en)) {
+            return false;
+        }
+        return !preg_match(self::REFILL_WORD_AZ, $az) && !(preg_match('/bərpa/iu', $az) && preg_match('/button|btn/iu', $en));
+    }
+
     /** Parça çifti aynı şeyi mi anlatıyor: sayılar aynı, qaranti/azalma/ləğv/yavaş anlamı iki tarafta da aynı. */
     public static function segmentFits(string $en, string $az): bool
     {
@@ -84,6 +95,14 @@ final class Memory
             // ("Instagram Garantili Takipçi" ↔ "Instagram İzləyici"). "No Refill" ↔ "Sürətli 🚀" bağlı değil.
             $words = static fn(string $s): array => array_flip(preg_split('/[^\p{L}]+/u', mb_strtolower($s), -1, PREG_SPLIT_NO_EMPTY) ?: []);
             if (!($re === 'pos' && $ra === '' && array_intersect_key($words($en), $words($az)))) {
+                return false;
+            }
+        }
+        // İngilizcede qaranti SÖZÜ varsa Azericede de söz olmalı; tek başına "♻️" yetmez ("30 Days Refill ♻️" ↔ "30 Gün ♻️").
+        // "Bərpa Butonu" yalnızca İngilizcede "Button" varsa qaranti sözü sayılır ("Lifetime Refill" ↔ "Ömürlük Bərpa Butonu Aktif" değil).
+        if ($re === 'pos' && $ra === 'pos' && preg_match(self::REFILL_WORD_EN, $en)) {
+            $azWord = (bool)preg_match(self::REFILL_WORD_AZ, $az) || (preg_match('/bərpa/iu', $az) && preg_match('/button|btn/iu', $en));
+            if (!$azWord) {
                 return false;
             }
         }
@@ -398,8 +417,9 @@ final class Memory
         $rows = $this->db->all("SELECT az FROM tm WHERE kind = ? AND en_norm = ? AND status = 'ok'
             ORDER BY CASE origin WHEN 'manual' THEN 4 WHEN 'approved' THEN 3 WHEN 'panel' THEN 3 WHEN 'confirmed' THEN 2 ELSE 1 END DESC, updated_at DESC LIMIT 10", [$kind, self::norm($en)]);
         foreach ($rows as $r) {
-            // Ters anlamlı kayıt ("No Refill" → "Qarantili") kullanılmaz; ad parça parça çevrilir.
-            if ($kind === 'desc' || !self::contradicts($en, (string)$r['az'])) {
+            // Ters anlamlı ("No Refill" → "Qarantili") ya da qaranti sözü atılmış ("30 Days Refill" → "30 Gün ♻️") kayıt
+            // kullanılmaz; ad parça parça çevrilir.
+            if ($kind === 'desc' || (!self::contradicts($en, (string)$r['az']) && !self::dropsRefillWord($en, (string)$r['az']))) {
                 return $r['az'];
             }
         }

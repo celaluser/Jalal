@@ -657,6 +657,15 @@ test('kaymış parça çifti öğrenilmez: "No Refill" ↔ "Sürətli 🚀", "Da
     // doğru çift öğrenilir
     $m->learn('service', 'TikTok Saves | No Refill', 'TikTok Yadda Saxla | Qarantisiz', 'manual');
     eq('Qarantisiz', $m->lookupSegment('No Refill'));
+    // "Refill" sözü varken Azericede yalnız "♻️" kalmışsa öğrenilmez, kural "Qarantili" yazar
+    $m->learn('service', 'TikTok Likes | 30 Days Refill ♻️', 'TikTok Bəyəni | 30 Gün ♻️', 'panel');
+    eq(null, $m->lookupSegment('60 Days Refill ♻️'));
+    $m->learn('service', 'TikTok Likes | 30 Days ♻️', 'TikTok Bəyəni | 30 Gün Qarantili ♻️', 'panel');
+    eq('90 Gün Qarantili ♻️', $m->lookupSegment('90 Days ♻️'));
+    $m->learn('service', 'TikTok Views | Lifetime Refill ♻️', 'TikTok Baxış | Ömürlük Bərpa Butonu Aktif ♻️', 'panel');
+    eq(null, $m->lookupSegment('Lifetime Refill ♻️'));
+    $m->learn('service', 'TikTok Views | Refill Button Enable', 'TikTok Baxış | Bərpa Butonu Aktiv', 'panel');
+    eq('Bərpa Butonu Aktiv', $m->lookupSegment('Refill Button Enable'));
 });
 test('eski sürümün öğrendiği kaymış çiftler okunurken atlanır', function () {
     [$db] = env();
@@ -674,6 +683,10 @@ test('ters anlamlı tam ad kullanılmaz; ad parça parça çevrilir', function (
     ok(!TgWatch\Memory::contradicts('X | No Refill', 'X | Qarantisiz'));
     ok(!TgWatch\Memory::contradicts('X | NR ⚠️', 'X | ⚠️'), 'qaranti sözü atılmışsa ters sayılmaz');
     ok(TgWatch\Memory::contradicts('X | NR ⚠️', 'X | 30 Gün Qarantili ♻️'));
+    // qaranti sözü atılmış tam ad da kullanılmaz
+    $e->memory()->learn('service', 'Telegram Members | Low Drop | 30 Days Refill ♻️', 'Telegram Abunə | Az azalma | 30 Gün ♻️', 'panel');
+    eq('Telegram Abunə | Az azalma | 30 Gün Qarantili ♻️', $e->translate('Telegram Members | Low Drop | 30 Days Refill ♻️')['text']);
+    ok(!TgWatch\Memory::dropsRefillWord('X | 30 Days ♻️', 'X | 30 Gün ♻️'), 'İngilizcede de yalnız ♻️ varsa sorun yok');
 });
 
 echo "Motor (Engine)\n";
